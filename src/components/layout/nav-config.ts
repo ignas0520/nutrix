@@ -8,6 +8,7 @@ import {
   ScanBarcode,
   Settings,
   TrendingUp,
+  Trophy,
   UtensilsCrossed,
 } from "lucide-react";
 import type { TKey } from "@/i18n";
@@ -18,7 +19,7 @@ export interface NavItem {
   icon: LucideIcon;
 }
 
-/** The nine main sections, in sidebar order. */
+/** The main sections, in sidebar order. */
 export const NAV_ITEMS = [
   { href: "/dashboard", labelKey: "nav.dashboard", icon: LayoutDashboard },
   { href: "/nutrition", labelKey: "nav.nutrition", icon: UtensilsCrossed },
@@ -26,6 +27,7 @@ export const NAV_ITEMS = [
   { href: "/scanner", labelKey: "nav.scanner", icon: ScanBarcode },
   { href: "/workouts", labelKey: "nav.workouts", icon: Dumbbell },
   { href: "/progress", labelKey: "nav.progress", icon: TrendingUp },
+  { href: "/achievements", labelKey: "nav.achievements", icon: Trophy },
   { href: "/coach", labelKey: "nav.coach", icon: Bot },
   { href: "/analytics", labelKey: "nav.analytics", icon: BarChart3 },
   { href: "/settings", labelKey: "nav.settings", icon: Settings },

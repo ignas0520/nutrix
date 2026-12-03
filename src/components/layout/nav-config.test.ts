@@ -3,8 +3,8 @@ import { BOTTOM_NAV, MORE_NAV, NAV_ITEMS, isActive } from "./nav-config";
 import { isPublicPath } from "@/server/supabase/proxy-session";
 
 describe("navigation", () => {
-  it("has all nine sections", () => {
-    expect(NAV_ITEMS).toHaveLength(9);
+  it("has all ten sections", () => {
+    expect(NAV_ITEMS).toHaveLength(10);
   });
 
   it("mobile bottom bar + Daugiau sheet together cover every section exactly once", () => {

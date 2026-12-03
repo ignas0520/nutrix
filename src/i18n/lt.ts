@@ -12,6 +12,7 @@ export const lt = {
     scanner: "Skeneris",
     workouts: "Treniruotės",
     progress: "Kūno progresas",
+    achievements: "Pasiekimai",
     coach: "AI treneris",
     analytics: "Analitika",
     settings: "Nustatymai",

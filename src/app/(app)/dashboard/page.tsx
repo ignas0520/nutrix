@@ -5,6 +5,8 @@ import { QuickActions } from "@/components/dashboard/quick-actions";
 import { IosInstallHint } from "@/components/pwa/install-guide";
 import { UrlToast } from "@/components/dashboard/url-toast";
 import { getDashboard } from "@/server/dal/dashboard";
+import { getXpSummary } from "@/server/dal/xp";
+import { XpCard } from "@/components/xp/xp-card";
 import { getWeeklyReport } from "@/server/dal/analytics";
 import { lastCompletedWeek } from "@/lib/analytics";
 import Link from "next/link";
@@ -29,7 +31,7 @@ function greeting(): string {
 export default async function DashboardPage() {
   const today = toVilniusDate();
   const lastWeek = lastCompletedWeek(today);
-  const [{ summary, displayName, isMinor }, lastReport] = await Promise.all([getDashboard(today), getWeeklyReport(lastWeek.start)]);
+  const [{ summary, displayName, isMinor }, lastReport, xp] = await Promise.all([getDashboard(today), getWeeklyReport(lastWeek.start), getXpSummary(today)]);
   return (
     <div className="space-y-8">
       <Suspense>
@@ -50,6 +52,7 @@ export default async function DashboardPage() {
         </Link>
       ) : null}
       <IosInstallHint />
+      <XpCard xp={xp} />
       <DashboardView
         summary={summary}
         isMinor={isMinor}
