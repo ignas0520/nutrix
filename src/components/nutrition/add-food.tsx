@@ -14,7 +14,8 @@ import { recipeServings } from "@/lib/calc/recipe";
 import { PREPARATION_LABELS } from "@/lib/food-search";
 import { MEAL_LABELS, MEAL_TYPES, type MealType } from "@/lib/validation/nutrition";
 import type { FoodItem, RecipeSummary, SavedMeal } from "@/server/dal/nutrition";
-import { addFoodToMeal, addSavedMeal, deleteSavedMeal, logRecipe } from "@/server/actions/nutrition";
+import { addFoodToMeal, deleteSavedMeal, logRecipe } from "@/server/actions/nutrition";
+import { SavedMealDialog } from "./saved-meal-dialog";
 import { FoodList, NoResults, SearchBox, useFoodSearch } from "./food-search";
 import { useAction } from "./meal-section";
 import { confirmDialog } from "@/components/common/confirm-dialog";
@@ -46,6 +47,7 @@ export function AddFood({
   const [tab, setTab] = useState<Tab>(recent.length > 0 ? "recent" : "search");
   const [picked, setPicked] = useState<FoodItem | null>(null);
   const [pickedRecipe, setPickedRecipe] = useState<RecipeSummary | null>(null);
+  const [pickedSaved, setPickedSaved] = useState<SavedMeal | null>(null);
   const [favIds, setFavIds] = useState(() => new Set(initialFavIds));
   const search = useFoodSearch();
   const { pending, run } = useAction();
@@ -173,7 +175,7 @@ export function AddFood({
                   <button
                     type="button"
                     disabled={pending}
-                    onClick={() => run(() => addSavedMeal({ templateId: m.id, date, mealType: meal }))}
+                    onClick={() => setPickedSaved(m)}
                     className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-3 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
                   >
                     <span className="min-w-0 flex-1">
@@ -235,6 +237,7 @@ export function AddFood({
 
       <QuantityDialog food={picked} meal={meal} date={date} onClose={() => setPicked(null)} />
       <RecipeDialog recipe={pickedRecipe} meal={meal} date={date} onClose={() => setPickedRecipe(null)} />
+      <SavedMealDialog meal={pickedSaved} mealType={meal} date={date} onClose={() => setPickedSaved(null)} />
     </div>
   );
 }

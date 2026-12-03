@@ -168,7 +168,7 @@ export function dailyQuests(today: DayActivity): Quest[] {
 
 export interface BadgeTotals {
   activeDays: number;
-  bestStreak: number;
+  keptWeeks: number;
   workouts: number;
   fullDays: number;
   waterDays: number;
@@ -189,9 +189,9 @@ export interface Badge {
 
 const BADGES: Array<Omit<Badge, "current" | "unlocked"> & { metric: keyof BadgeTotals }> = [
   { id: "first", title: "Pirmas žingsnis", description: "Pirma diena su įrašu", icon: "spark", metric: "activeDays", target: 1 },
-  { id: "streak3", title: "Įsibėgėjimas", description: "3 dienų serija", icon: "flame", metric: "bestStreak", target: 3 },
-  { id: "streak7", title: "Savaitė be pertraukos", description: "7 dienų serija", icon: "flame", metric: "bestStreak", target: 7 },
-  { id: "streak30", title: "Mėnesio ugnis", description: "30 dienų serija", icon: "flame", metric: "bestStreak", target: 30 },
+  { id: "active7", title: "Įsibėgėjimas", description: "7 dienos su įrašais (nebūtinai iš eilės)", icon: "flame", metric: "activeDays", target: 7 },
+  { id: "active30", title: "Įprotis formuojasi", description: "30 dienų su įrašais", icon: "flame", metric: "activeDays", target: 30 },
+  { id: "weeks4", title: "Mėnuo tikslų", description: "4 savaitės su įvykdytais savaitės tikslais", icon: "star", metric: "keptWeeks", target: 4 },
   { id: "workout1", title: "Pirmoji treniruotė", description: "Užbaik treniruotę", icon: "dumbbell", metric: "workouts", target: 1 },
   { id: "workout10", title: "Įprotis", description: "10 treniruočių", icon: "dumbbell", metric: "workouts", target: 10 },
   { id: "workout50", title: "Geležinis", description: "50 treniruočių", icon: "dumbbell", metric: "workouts", target: 50 },
@@ -218,7 +218,7 @@ export interface XpSummary {
   week: Array<{ day: string; xp: number }>;
 }
 
-export function buildXpSummary(days: readonly DayActivity[], opts: { today: string; isMinor: boolean; scannedFoods: number }): XpSummary {
+export function buildXpSummary(days: readonly DayActivity[], opts: { today: string; isMinor: boolean; scannedFoods: number; keptWeeks?: number }): XpSummary {
   const byDay = new Map(days.map((d) => [d.day, d]));
   let total = 0;
   const active = new Set<string>();
@@ -245,7 +245,7 @@ export function buildXpSummary(days: readonly DayActivity[], opts: { today: stri
     quests: dailyQuests(today),
     badges: badges({
       activeDays: active.size,
-      bestStreak: streak.best,
+      keptWeeks: opts.keptWeeks ?? 0,
       workouts,
       fullDays,
       waterDays,

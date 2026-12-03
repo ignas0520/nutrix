@@ -2,13 +2,13 @@
 
 import { useTransition } from "react";
 import Link from "next/link";
-import { ArrowLeft, Bot, Dumbbell, Loader2, RefreshCw } from "lucide-react";
+import { ArrowLeft, Bot, Calculator, Dumbbell, Lightbulb, Loader2, RefreshCw, Sparkles, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Markdown } from "@/components/coach/markdown";
 import { formatNumber } from "@/i18n";
-import type { PeriodSummary } from "@/lib/analytics";
+import { weekRecap, type PeriodSummary } from "@/lib/analytics";
 import type { WeeklyReport } from "@/server/dal/analytics";
 import { generateWeeklyReport } from "@/server/actions/reports";
 
@@ -66,6 +66,8 @@ export function ReportView({ report }: { report: WeeklyReport }) {
           Atnaujinti
         </Button>
       </div>
+
+      {m ? <RecapCard m={m} /> : null}
 
       <Card>
         <CardHeader>
@@ -140,5 +142,62 @@ export function ReportView({ report }: { report: WeeklyReport }) {
         </>
       ) : null}
     </div>
+  );
+}
+
+/** Computed from the week's metrics (no AI): what went well, up to two trends, one small suggestion. */
+function RecapCard({ m }: { m: NonNullable<WeeklyReport["metrics"]> }) {
+  const r = weekRecap(m.cur, m.prev, m.highlights);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Calculator className="size-4 text-primary" aria-hidden />
+          Savaitė trumpai
+        </CardTitle>
+        <CardDescription>Apskaičiuota iš jūsų įrašų, be AI.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4 text-sm">
+        {!r.enoughData ? (
+          <p className="text-muted-foreground">Šią savaitę įrašų per mažai (mažiau nei 3 dienos), todėl išvadų nedarome.</p>
+        ) : (
+          <>
+            {r.wins.length ? (
+              <div>
+                <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-primary">
+                  <Sparkles className="size-3.5" aria-hidden />
+                  Kas sekėsi
+                </p>
+                <ul className="list-disc space-y-1 pl-5">
+                  {r.wins.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {r.trends.length ? (
+              <div>
+                <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <TrendingUp className="size-3.5" aria-hidden />
+                  Pastebėtos tendencijos
+                </p>
+                <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+                  {r.trends.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </>
+        )}
+        <p className="flex gap-2 rounded-xl bg-primary/10 p-3">
+          <Lightbulb className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+          <span>
+            <span className="block text-xs font-medium text-primary">Mažas žingsnis kitai savaitei</span>
+            {r.suggestion}
+          </span>
+        </p>
+      </CardContent>
+    </Card>
   );
 }

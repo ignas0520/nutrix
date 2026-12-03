@@ -6,6 +6,7 @@ import { requireUser } from "@/server/auth";
 import { toVilniusDate } from "@/lib/date";
 import { uuid } from "@/lib/validation/nutrition";
 import { exerciseSchema, notesSchema, restSecondsSchema, setUpdateSchema, workoutNameSchema } from "@/lib/validation/workout";
+import { suggestionById } from "@/lib/workout-suggestions";
 import { lastSessionSets } from "@/server/dal/workouts";
 import type { ActionResult } from "./nutrition";
 
@@ -340,4 +341,66 @@ export async function deleteExercise(exerciseId: unknown): Promise<ActionResult>
   if (error) return fail("Nepavyko ištrinti.");
   revalidatePath("/workouts", "layout");
   return { status: "success", message: "Pratimas ištrintas." };
+}
+
+/** Duplicate a template (or any own workout) into a new template named "<name> (kopija)". */
+export async function duplicateTemplate(templateId: unknown): Promise<ActionResult<{ id: string }>> {
+  const id = uuid.safeParse(templateId);
+  if (!id.success) return fail("Neteisingas šablonas.");
+  const { user, supabase } = await requireUser();
+  const w = await supabase.from("workouts").select("name").eq("id", id.data).eq("user_id", user.id).maybeSingle();
+  if (!w.data) return fail("Šablonas nerastas.");
+  const name = `${w.data.name as string} (kopija)`.slice(0, 120);
+  return saveAsTemplate(id.data, name);
+}
+
+/** Move an exercise one place up or down inside its workout/template. */
+export async function moveExercise(workoutExerciseId: unknown, workoutId: unknown, direction: unknown): Promise<ActionResult> {
+  const id = uuid.safeParse(workoutExerciseId);
+  const wid = uuid.safeParse(workoutId);
+  if (!id.success || !wid.success || (direction !== "up" && direction !== "down")) return fail("Neteisingi duomenys.");
+  const { user, supabase } = await requireUser();
+  const res = await supabase.from("workout_exercises").select("id, position").eq("workout_id", wid.data).eq("user_id", user.id).order("position");
+  if (res.error || !res.data) return fail("Nepavyko perkelti.");
+  const list = res.data as Array<{ id: string; position: number }>;
+  const i = list.findIndex((x) => x.id === id.data);
+  const j = direction === "up" ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= list.length) return { status: "success" };
+  // Renumber 0..n-1 with the two swapped (positions may have gaps).
+  const order = list.map((x) => x.id);
+  [order[i], order[j]] = [order[j]!, order[i]!];
+  for (const [pos, weId] of order.entries()) {
+    const { error } = await supabase.from("workout_exercises").update({ position: pos }).eq("id", weId).eq("user_id", user.id);
+    if (error) return fail("Nepavyko perkelti.");
+  }
+  refresh(wid.data);
+  return { status: "success" };
+}
+
+/** Create the user's own template from an optional suggestion (built-in exercises by slug). */
+export async function addSuggestedTemplate(suggestionId: unknown): Promise<ActionResult<{ id: string }>> {
+  const s = suggestionById(suggestionId);
+  if (!s) return fail("Pasiūlymas nerastas.");
+  const { user, supabase } = await requireUser();
+  const lib = await supabase.from("exercise_library").select("id, slug").is("user_id", null).in("slug", s.exercises.map((e) => e.slug));
+  if (lib.error) return fail("Nepavyko įkelti pratimų.");
+  const bySlug = new Map((lib.data as Array<{ id: string; slug: string }>).map((r) => [r.slug, r.id]));
+  const tpl = await supabase.from("workouts").insert({ user_id: user.id, name: s.name, is_template: true }).select("id").single();
+  if (tpl.error) return fail("Nepavyko sukurti šablono.");
+  let position = 0;
+  for (const e of s.exercises) {
+    const exerciseId = bySlug.get(e.slug);
+    if (!exerciseId) continue;
+    const we = await supabase
+      .from("workout_exercises")
+      .insert({ user_id: user.id, workout_id: tpl.data.id, exercise_id: exerciseId, position: position++, rest_seconds: e.restSeconds })
+      .select("id")
+      .single();
+    if (we.error) continue;
+    await supabase.from("workout_sets").insert(
+      Array.from({ length: e.sets }, (_, i) => ({ user_id: user.id, workout_exercise_id: we.data.id, set_number: i + 1, weight_kg: null, reps: e.reps, target_reps: e.reps, completed: false })),
+    );
+  }
+  refresh();
+  return { status: "success", message: `Šablonas „${s.name}“ pridėtas – pritaikykite jį sau.`, data: { id: tpl.data.id as string } };
 }

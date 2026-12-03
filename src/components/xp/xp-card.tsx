@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Check, ChevronRight, Flame, Trophy } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatNumber } from "@/i18n";
-import type { XpSummary } from "@/lib/xp";
+import type { ProgressSummary } from "@/server/dal/xp";
+import { WeeklyGoalsPanel } from "./weekly-goals";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { WaterDialog } from "@/components/dashboard/quick-actions";
@@ -40,8 +41,8 @@ function useXpGain(total: number, level: number, title: string) {
   return { gain, levelUp, closeLevelUp: () => setLevelUp(null) };
 }
 
-export function XpCard({ xp }: { xp: XpSummary }) {
-  const { level, streak, quests, todayXp } = xp;
+export function XpCard({ xp }: { xp: ProgressSummary }) {
+  const { level, quests, todayXp, weekly } = xp;
   const { gain, levelUp, closeLevelUp } = useXpGain(level.totalXp, level.level, level.title);
   const [water, setWater] = useState(false);
   const pct = Math.min(100, (level.intoLevel / level.forNext) * 100);
@@ -63,13 +64,12 @@ export function XpCard({ xp }: { xp: XpSummary }) {
             {formatNumber(level.intoLevel)} / {formatNumber(level.forNext)} XP · šiandien +{todayXp}
           </p>
         </div>
-        <div
-          className={cn("flex shrink-0 flex-col items-center rounded-2xl px-3 py-1.5", streak.current > 0 ? "bg-orange-500/12 text-orange-400" : "bg-muted text-muted-foreground")}
-          aria-label={`Serija: ${streak.current} d.`}
-        >
-          <Flame className={cn("size-5", streak.current > 0 && !streak.activeToday && "opacity-60")} aria-hidden />
-          <span className="tabular text-sm font-semibold leading-tight">{streak.current}</span>
-        </div>
+        {weekly.enabled && weekly.weekStreak > 0 ? (
+          <div className="flex shrink-0 flex-col items-center rounded-2xl bg-orange-500/12 px-2.5 py-1.5 text-orange-400" aria-label={`Pavykusios savaitės iš eilės: ${weekly.weekStreak}`}>
+            <Flame className="size-5" aria-hidden />
+            <span className="tabular text-xs font-semibold leading-tight">{weekly.weekStreak} sav.</span>
+          </div>
+        ) : null}
       </div>
 
       {gain > 0 ? (
@@ -78,13 +78,11 @@ export function XpCard({ xp }: { xp: XpSummary }) {
         </span>
       ) : null}
 
-      {streak.current > 0 && !streak.activeToday ? (
-        <p className="rounded-xl bg-orange-500/10 px-3 py-2 text-xs text-orange-300">Įrašykite ką nors šiandien, kad {streak.current} d. serija nenutrūktų.</p>
-      ) : null}
+      <WeeklyGoalsPanel weekly={weekly} />
 
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-sm font-medium">Dienos užduotys</h3>
+          <h3 className="text-sm font-medium">Šiandienos idėjos</h3>
           <span className="tabular text-xs text-muted-foreground">
             {doneCount}/{quests.length}
           </span>

@@ -197,7 +197,7 @@ function ActivityCard({ s, isMinor, className }: { s: DashboardSummary; isMinor:
             icon={Dumbbell}
             label="Treniruotė"
             value={s.workout.status === "done" ? "Atlikta" : s.workout.status === "in_progress" ? "Vyksta" : null}
-            sub={s.workout.name ?? (s.morning?.plannedWorkout ? `Planuota: ${s.morning.plannedWorkout}` : undefined)}
+            sub={s.workout.name ?? (s.morning?.plannedWorkout ? `Planuota: ${s.morning.plannedWorkout}` : "Poilsio diena arba dar nepradėta")}
           />
         </div>
 
@@ -267,12 +267,14 @@ function RecoveryCard({ s }: { s: DashboardSummary }) {
       </CardHeader>
       <CardContent>
         {m ? (
-          <div className="grid gap-3 sm:grid-cols-3">
-            <MiniStat icon={Moon} label="Miego kokybė" value={m.sleepQuality ? `${m.sleepQuality}/5` : null} />
-            <MiniStat icon={Dumbbell} label="Raumenų skausmas" value={m.soreness ? `${m.soreness}/5` : null} />
-            <div className="rounded-xl bg-muted p-3 text-sm">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <MiniStat icon={Moon} label="Miegas" value={m.sleepHours !== null ? `${formatNumber(m.sleepHours, { maximumFractionDigits: 1 })} val.` : null} sub={m.sleepQuality ? `Kokybė ${m.sleepQuality}/5` : undefined} />
+            <MiniStat icon={Zap} label="Energija" value={m.energy ? `${m.energy}/5` : null} />
+            <MiniStat icon={Dumbbell} label="Raumenų maudimas" value={m.soreness ? `${m.soreness}/5` : null} />
+            <div className="col-span-2 rounded-xl bg-muted p-3 text-sm sm:col-span-4">
               <p className="text-xs text-muted-foreground">Neįprastas skausmas</p>
               <p className="mt-1">{m.painNotes?.trim() ? m.painNotes : "Nenurodyta"}</p>
+              {m.painNotes?.trim() ? <p className="mt-1.5 text-xs text-muted-foreground">Jei skausmas neįprastas, stiprėja ar nepraeina – pasitarkite su gydytoju ar kineziterapeutu.</p> : null}
             </div>
           </div>
         ) : (

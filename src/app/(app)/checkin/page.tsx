@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/common/page-header";
 import { DateNav } from "@/components/nutrition/date-nav";
 import { CheckinView } from "@/components/checkin/checkin-view";
+import { WellbeingTrend } from "@/components/checkin/wellbeing-trend";
 import { getCheckinDay } from "@/server/dal/checkins";
 import { isAllowedDiaryDate } from "@/lib/validation/nutrition";
 import { toVilniusDate } from "@/lib/date";
@@ -23,6 +24,7 @@ export default async function CheckinPage({ searchParams }: PageProps<"/checkin"
       <PageHeader title="Dienos apklausa" description="Rytinė ir vakarinė savijauta, miegas ir atsistatymas." />
       <DateNav date={date} today={today} basePath="/checkin" />
       <CheckinView key={`${date}-${tab}`} day={day} today={today} initialTab={tab} />
+      <WellbeingTrend date={date} records={day.morning ? [day.morning, ...day.history] : day.history} />
     </div>
   );
 }

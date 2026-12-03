@@ -226,3 +226,39 @@ export function fallbackReportText(highlights: readonly Highlight[]): string {
   if (highlights.length === 0) return "Šią savaitę duomenų per mažai ataskaitai.";
   return ["## Savaitės santrauka (be AI)", ...highlights.map((h) => `- ${h.text}`)].join("\n");
 }
+
+export interface WeekRecap {
+  /** False when fewer than 3 days have any data: show "not enough data" instead of conclusions. */
+  enoughData: boolean;
+  wins: string[];
+  trends: string[];
+  /** One small, practical, non-restrictive suggestion for next week. */
+  suggestion: string;
+}
+
+/**
+ * "What went well / trends / one small suggestion" computed from the metrics
+ * only (no AI). Never suggests eating less or "earning" food with exercise.
+ */
+export function weekRecap(cur: PeriodSummary, prev: PeriodSummary | null, highlights: readonly Highlight[]): WeekRecap {
+  const dataDays = Math.max(cur.foodDays, cur.stepDays, cur.checkinDays, cur.workouts > 0 ? 1 : 0);
+  const enoughData = dataDays >= 3;
+  const wins: string[] = [];
+  if (cur.foodDays >= 5) wins.push(`Maistą įrašėte ${cur.foodDays} d. iš 7 – puikus nuoseklumas.`);
+  if (cur.checkinDays >= 5) wins.push(`Savijautą įrašėte ${cur.checkinDays} d.`);
+  if (cur.workouts > 0 && (!prev || cur.workouts >= prev.workouts)) wins.push(`Treniruočių: ${cur.workouts}${prev && prev.workouts ? ` (praėjusią savaitę ${prev.workouts})` : ""}.`);
+  if (cur.mvpaMinutes >= 150) wins.push(`${cur.mvpaMinutes} min vidutinio ar didelio intensyvumo veiklos.`);
+  for (const h of highlights) if (h.tone === "positive" && wins.length < 4 && !wins.includes(h.text)) wins.push(h.text);
+  const trends = highlights.filter((h) => h.tone !== "positive").map((h) => h.text).slice(0, 2);
+
+  const ok = (n: number) => n >= 4;
+  let suggestion: string;
+  if (cur.checkinDays < 3) suggestion = "Pabandykite užpildyti rytinę apklausą bent 3 rytus – taip pamatysite, kaip miegas siejasi su energija.";
+  else if (ok(cur.checkinDays) && cur.avgSleep !== null && cur.avgSleep < 7) suggestion = "Kelis vakarus pabandykite eiti miegoti 15–30 min. anksčiau.";
+  else if (cur.foodDays < 4) suggestion = "Įrašykite maistą bent 4 dienas – tada mitybos vidurkiai bus patikimesni.";
+  else if (ok(cur.stepDays) && cur.avgSteps !== null && cur.avgSteps < 6000) suggestion = "Kelias dienas po vieno valgio pasivaikščiokite 10–15 min.";
+  else if (cur.workouts === 0) suggestion = "Suplanuokite vieną trumpą treniruotę – net 20 minučių skaičiuojasi.";
+  else if (ok(cur.foodDays) && cur.avgFiber !== null && cur.avgFiber < 20) suggestion = "Prie vieno valgio per dieną pridėkite daržovių, vaisių ar ankštinių.";
+  else suggestion = "Tęskite tai, kas veikia: pasirinkite vieną įprotį, kurį norite išlaikyti ir kitą savaitę.";
+  return { enoughData, wins: enoughData ? wins : [], trends: enoughData ? trends : [], suggestion };
+}

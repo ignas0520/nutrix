@@ -39,7 +39,7 @@ export default async function NutritionPreview({ searchParams }: PageProps<"/des
       <div className="mx-auto max-w-3xl space-y-6">
         <PageHeader eyebrow="Peržiūra · pavyzdiniai duomenys" title="Mityba" />
         {view === "add" ? (
-          <AddFood date={today} initialMeal="lunch" favorites={[yog]} recent={[chicken, rice, oats, yog]} savedMeals={[{ id: "00000000-0000-4000-8000-0000000000aa", name: "Įprasti pusryčiai", mealType: "breakfast", itemCount: 2, itemNames: ["Avižiniai dribsniai", "Graikiškas jogurtas 2 %"], totals: roundNutrients(sumNutrients([nutrientsForGrams(oats.per100, 80), nutrientsForGrams(yog.per100, 150)])) }]} recipes={[]} favoriteIds={[yog.id]} />
+          <AddFood date={today} initialMeal="lunch" favorites={[yog]} recent={[chicken, rice, oats, yog]} savedMeals={[{ id: "00000000-0000-4000-8000-0000000000aa", name: "Įprasti pusryčiai", mealType: "breakfast", itemCount: 2, itemNames: ["Avižiniai dribsniai", "Graikiškas jogurtas 2 %"], totals: roundNutrients(sumNutrients([nutrientsForGrams(oats.per100, 80), nutrientsForGrams(yog.per100, 150)])), items: [{ index: 0, name: oats.name, grams: 80, per100: oats.per100, current: true, source: "USDA FoodData Central", isEstimate: false }, { index: 1, name: yog.name, grams: 150, per100: yog.per100, current: true, source: "Mano produktas", isEstimate: false }] }]} recipes={[]} favoriteIds={[yog.id]} />
         ) : view === "recipe" ? (
           <RecipeEditor recipe={{ id: "00000000-0000-4000-8000-0000000000bb", name: "Vištiena su ryžiais", servings: 3, cookedWeightG: 1050, instructions: null, ingredients: [{ food: chicken, grams: 450 }, { food: rice, grams: 600 }] }} />
         ) : (

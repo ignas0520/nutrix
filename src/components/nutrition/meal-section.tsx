@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { Bookmark, Copy, Loader2, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { Bookmark, CalendarDays, Copy, Loader2, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,7 +15,7 @@ import {
 import { Field } from "@/components/auth/form-parts";
 import { DataBadge } from "@/components/common/states";
 import { formatNumber } from "@/i18n";
-import { addDays } from "@/lib/date";
+import { addDays, toVilniusDate } from "@/lib/date";
 import { nutrientsForGrams } from "@/lib/calc/nutrition";
 import { MEAL_LABELS, type MealType } from "@/lib/validation/nutrition";
 import type { DiaryItem, DiaryMeal } from "@/server/dal/nutrition";
@@ -41,6 +41,7 @@ export function useAction() {
 export function MealSection({ meal, date }: { meal: DiaryMeal; date: string }) {
   const [editing, setEditing] = useState<DiaryItem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [copying, setCopying] = useState(false);
   // Items removed on screen right away (before the server confirms); "Atšaukti" restores them.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const { pending, run } = useAction();
@@ -109,6 +110,10 @@ export function MealSection({ meal, date }: { meal: DiaryMeal; date: string }) {
               <Copy />
               Kopijuoti iš vakar
             </DropdownMenuItem>
+            <DropdownMenuItem disabled={meal.items.length === 0} onSelect={() => setCopying(true)}>
+              <CalendarDays />
+              Kopijuoti į kitą dieną…
+            </DropdownMenuItem>
             <DropdownMenuItem disabled={meal.items.length === 0} onSelect={() => setSaving(true)}>
               <Bookmark />
               Išsaugoti kaip valgį
@@ -157,6 +162,7 @@ export function MealSection({ meal, date }: { meal: DiaryMeal; date: string }) {
         mealId={meal.id}
         defaultName={`${label} ${date}`}
       />
+      <CopyToDayDialog open={copying} onClose={() => setCopying(false)} fromDate={date} mealType={meal.type} count={items.length} />
     </section>
   );
 }
@@ -258,3 +264,36 @@ function SaveTemplateDialog({
 }
 
 export type { MealType };
+
+/** Copy this meal's items to another (past or today) day; the same meal type. */
+function CopyToDayDialog({ open, onClose, fromDate, mealType, count }: { open: boolean; onClose: () => void; fromDate: string; mealType: MealType; count: number }) {
+  const today = toVilniusDate();
+  const [to, setTo] = useState(() => (fromDate < today ? today : addDays(today, -1)));
+  const { pending, run } = useAction();
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-[calc(100%-2rem)] rounded-3xl sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Kopijuoti: {MEAL_LABELS[mealType]}</DialogTitle>
+          <DialogDescription>
+            {count} įraš. bus pridėta į pasirinktos dienos „{MEAL_LABELS[mealType].toLowerCase()}“. Esami tos dienos įrašai liks.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!to || to > today) return void toast.error("Pasirinkite šiandieną arba ankstesnę dieną.");
+            run(() => copyMeal({ fromDate, toDate: to, mealType }), onClose);
+          }}
+        >
+          <Field label="Į dieną" name="toDate" type="date" max={today} value={to} onChange={(e) => setTo(e.target.value)} />
+          <Button type="submit" size="lg" className="w-full" disabled={pending || !to}>
+            {pending ? <Loader2 className="animate-spin" /> : <Copy />}
+            Kopijuoti
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

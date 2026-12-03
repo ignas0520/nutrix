@@ -11,7 +11,8 @@ import { Field } from "@/components/auth/form-parts";
 import { EmptyState } from "@/components/common/states";
 import { formatNumber } from "@/i18n";
 import type { WorkoutListItem } from "@/server/dal/workouts";
-import { createTemplate, startWorkout } from "@/server/actions/workouts";
+import { addSuggestedTemplate, createTemplate, startWorkout } from "@/server/actions/workouts";
+import { SUGGESTED_TEMPLATES } from "@/lib/workout-suggestions";
 
 const duration = (w: WorkoutListItem) =>
   w.startedAt && w.finishedAt ? Math.max(0, Math.round((Date.parse(w.finishedAt) - Date.parse(w.startedAt)) / 60_000)) : null;
@@ -90,6 +91,8 @@ export function WorkoutsHome({ active, templates, history }: { active: WorkoutLi
         )}
       </section>
 
+      <SuggestedTemplates existing={templates.map((t) => t.name)} />
+
       <section aria-labelledby="hist" className="space-y-3">
         <h2 id="hist" className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
           <History className="size-4" aria-hidden />
@@ -156,5 +159,53 @@ function NewTemplateDialog({ open, onClose }: { open: boolean; onClose: () => vo
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Optional example templates, clearly marked as suggestions. Adding one creates the user's own editable copy. */
+function SuggestedTemplates({ existing }: { existing: string[] }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const list = SUGGESTED_TEMPLATES.filter((s) => !existing.includes(s.name));
+  if (list.length === 0) return null;
+  return (
+    <section aria-labelledby="sugg" className="space-y-3">
+      <div>
+        <h2 id="sugg" className="text-sm font-medium text-muted-foreground">Pavyzdiniai šablonai</h2>
+        <p className="text-xs text-muted-foreground">Nebūtina. Pridėtas šablonas taps jūsų – jį galėsite keisti ar ištrinti. Jūsų planas savaime nesikeičia.</p>
+      </div>
+      <ul className="grid gap-2 sm:grid-cols-3">
+        {list.map((s) => (
+          <li key={s.id} className="flex flex-col gap-2 rounded-2xl border border-dashed border-border p-3">
+            <span className="min-w-0">
+              <span className="flex items-center gap-2 text-sm font-medium">
+                {s.name}
+                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-normal text-muted-foreground">Pasiūlymas</span>
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                {s.description} · {s.exercises.length} pratimai
+              </span>
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="mt-auto"
+              disabled={pending}
+              onClick={() =>
+                start(async () => {
+                  const res = await addSuggestedTemplate(s.id);
+                  if (res.status === "error") return void toast.error(res.message ?? "Nepavyko.");
+                  toast.success(res.message ?? "Pridėta.");
+                  router.push(`/workouts/${res.data!.id}`);
+                })
+              }
+            >
+              <Plus />
+              Pridėti prie mano šablonų
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

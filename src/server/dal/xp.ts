@@ -4,6 +4,17 @@ import { requireUser } from "@/server/auth";
 import { getProfile } from "@/server/dal/profile";
 import { agePolicy } from "@/lib/safety/age";
 import { buildXpSummary, emptyDay, type DayActivity, type XpSummary } from "@/lib/xp";
+import { buildWeeklyGoals, parseGoals, type GoalDay, type WeeklyGoalsSummary } from "@/lib/goals";
+import { parseReminders, type ReminderSettings } from "@/lib/reminders";
+
+export type ProgressSummary = XpSummary & { weekly: WeeklyGoalsSummary };
+
+/** The user's goal + reminder settings (defaults when never saved). */
+export const getUserSettings = cache(async () => {
+  const { user, supabase } = await requireUser();
+  const { data } = await supabase.from("user_preferences").select("weekly_goals, reminders").eq("user_id", user.id).maybeSingle();
+  return { goals: parseGoals(data?.weekly_goals), reminders: parseReminders(data?.reminders) as ReminderSettings };
+});
 
 const PAGE = 1000; // PostgREST max rows per request
 const MAX_PAGES = 20;
@@ -21,7 +32,7 @@ async function all<T>(query: (from: number, to: number) => PromiseLike<{ data: T
 }
 
 /** XP summary for the signed-in user, built from all their logged days. Cached per request. */
-export const getXpSummary = cache(async (today: string): Promise<XpSummary> => {
+export const getXpSummary = cache(async (today: string): Promise<ProgressSummary> => {
   const { user, supabase } = await requireUser();
   const { profile } = await getProfile();
   const uid = user.id;
@@ -31,10 +42,10 @@ export const getXpSummary = cache(async (today: string): Promise<XpSummary> => {
       supabase.from("meals").select("eaten_on, meal_type, meal_items(id)").eq("user_id", uid).eq("is_template", false).order("eaten_on").range(a, b),
     ),
     all<{ day: string }>((a, b) => supabase.from("water_logs").select("day").eq("user_id", uid).order("day").range(a, b)),
-    all<{ day: string }>((a, b) => supabase.from("step_logs").select("day").eq("user_id", uid).gt("steps", 0).order("day").range(a, b)),
+    all<{ day: string; steps: number }>((a, b) => supabase.from("step_logs").select("day, steps").eq("user_id", uid).gt("steps", 0).order("day").range(a, b)),
     all<{ day: string }>((a, b) => supabase.from("activity_logs").select("day").eq("user_id", uid).order("day").range(a, b)),
-    all<{ day: string | null; started_at: string | null }>((a, b) =>
-      supabase.from("workouts").select("day, started_at").eq("user_id", uid).eq("is_template", false).not("finished_at", "is", null).order("started_at").range(a, b),
+    all<{ day: string | null; started_at: string | null; template_id: string | null }>((a, b) =>
+      supabase.from("workouts").select("day, started_at, template_id").eq("user_id", uid).eq("is_template", false).not("finished_at", "is", null).order("started_at").range(a, b),
     ),
     all<{ measured_on: string }>((a, b) => supabase.from("body_metrics").select("measured_on").eq("user_id", uid).not("weight_kg", "is", null).order("measured_on").range(a, b)),
     all<{ day: string }>((a, b) => supabase.from("morning_checkins").select("day").eq("user_id", uid).order("day").range(a, b)),
@@ -70,6 +81,28 @@ export const getXpSummary = cache(async (today: string): Promise<XpSummary> => {
   for (const r of mornings) if (ok(r.day)) get(r.day).morning = true;
   for (const r of evenings) if (ok(r.day)) get(r.day).evening = true;
 
+  // Weekly goals use the same rows (steps need the count, workouts the template).
+  const gdays = new Map<string, GoalDay>();
+  const g = (d: string) => {
+    let x = gdays.get(d);
+    if (!x) gdays.set(d, (x = { day: d, workouts: 0, steps: null, checkin: false, food: false, templateIds: [] }));
+    return x;
+  };
+  for (const d of days.values()) {
+    const x = g(d.day);
+    x.workouts = d.workouts;
+    x.checkin = d.morning || d.evening;
+    x.food = d.meals > 0;
+  }
+  for (const r of steps) if (ok(r.day)) g(r.day).steps = Number(r.steps);
+  for (const w of workouts) {
+    const d = w.day ?? w.started_at?.slice(0, 10);
+    if (ok(d) && w.template_id) g(d).templateIds.push(w.template_id);
+  }
+  const { goals } = await getUserSettings();
+  const weekly = buildWeeklyGoals(goals, [...gdays.values()], today);
+
   const policy = agePolicy(profile.date_of_birth, today);
-  return buildXpSummary([...days.values()], { today, isMinor: policy.group !== "adult", scannedFoods: scanned.count ?? 0 });
+  const xp = buildXpSummary([...days.values()], { today, isMinor: policy.group !== "adult", scannedFoods: scanned.count ?? 0, keptWeeks: weekly.keptWeeks });
+  return { ...xp, weekly };
 });

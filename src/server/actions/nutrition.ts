@@ -292,21 +292,40 @@ export async function saveMealAsTemplate(input: unknown): Promise<ActionResult> 
   return { status: "success", message: `Išsaugota kaip „${parsed.data.name}“.` };
 }
 
-export async function addSavedMeal(input: unknown): Promise<ActionResult> {
+/**
+ * Add a saved meal to the diary. Items whose product still exists use the
+ * product's CURRENT values (re-read here, never from the client); deleted
+ * products fall back to the saved snapshot. Amounts from the preview override
+ * the saved grams; grams null leaves an item out.
+ */
+export async function addSavedMeal(input: unknown): Promise<ActionResult<LoggedFeedback>> {
   const parsed = useTemplateSchema.safeParse(input);
   if (!parsed.success) return zodFail(parsed.error);
-  const { templateId, date, mealType } = parsed.data;
+  const { templateId, date, mealType, amounts } = parsed.data;
   if (!isAllowedDiaryDate(date, toVilniusDate())) return fail("Negalima įrašyti ateities dienai.");
   const { user, supabase } = await requireUser();
   const src = await supabase
     .from("meals")
-    .select("name, meal_items(food_id, recipe_id, grams, food_name, kcal_100g, protein_100g, carbs_100g, fat_100g, fiber_100g, is_estimate)")
+    .select("name, meal_items(id, created_at, food_id, recipe_id, grams, food_name, kcal_100g, protein_100g, carbs_100g, fat_100g, fiber_100g, is_estimate)")
     .eq("id", templateId)
     .eq("user_id", user.id)
     .eq("is_template", true)
     .maybeSingle();
   if (src.error || !src.data) return fail("Išsaugotas valgis nerastas.");
-  const items = src.data.meal_items as Record<string, unknown>[];
+  type Row = Record<string, unknown> & { id: string; created_at: string; food_id: string | null; grams: unknown };
+  const rows = [...(src.data.meal_items as Row[])].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+  const override = new Map((amounts ?? []).map((a) => [a.index, a.grams]));
+  const items: Record<string, unknown>[] = [];
+  for (const [index, r] of rows.entries()) {
+    const g = override.has(index) ? override.get(index)! : Number(r.grams);
+    if (g === null) continue;
+    const rest: Record<string, unknown> = { ...r };
+    delete rest.id;
+    delete rest.created_at;
+    const food = r.food_id ? await getFood(r.food_id) : null;
+    items.push({ ...rest, ...(food ? snapshot(food) : {}), grams: g });
+  }
+  if (items.length === 0) return fail("Nepasirinktas nė vienas produktas.");
   try {
     const mealId = await ensureMeal(supabase, user.id, date, mealType);
     const { error } = await supabase.from("meal_items").insert(items.map((i) => ({ ...i, user_id: user.id, meal_id: mealId })));
@@ -315,7 +334,9 @@ export async function addSavedMeal(input: unknown): Promise<ActionResult> {
     return fail("Nepavyko pridėti.");
   }
   refresh();
-  return { status: "success", message: `Pridėta: ${src.data.name ?? "valgis"}.` };
+  const addedKcal = Math.round(items.reduce((t, i) => t + (Number(i.kcal_100g) * Number(i.grams)) / 100, 0));
+  const name = (src.data.name as string | null) ?? "valgis";
+  return { status: "success", message: `Pridėta: ${name}.`, data: { name, addedKcal, dayKcal: await dayKcal(date) } };
 }
 
 export async function deleteSavedMeal(templateId: unknown): Promise<ActionResult> {

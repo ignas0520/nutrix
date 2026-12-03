@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDays, fallbackReportText, lastCompletedWeek, summarize, weekHighlights, weeklyPromptData, type RawDay } from "./analytics";
+import { buildDays, fallbackReportText, lastCompletedWeek, summarize, weekHighlights, weekRecap, weeklyPromptData, type RawDay } from "./analytics";
 
 const week = (from: string, f: (i: number, date: string) => Partial<RawDay>): RawDay[] =>
   Array.from({ length: 7 }, (_, i) => {
@@ -73,5 +73,24 @@ describe("weeks", () => {
     expect(p).not.toContain("praėjusią sav.");
     expect(fallbackReportText([])).toMatch(/per mažai/);
     expect(fallbackReportText([{ tone: "info", text: "A" }])).toBe("## Savaitės santrauka (be AI)\n- A");
+  });
+});
+
+describe("weekRecap", () => {
+  const base = summarize([]);
+  it("says there is not enough data instead of concluding", () => {
+    const r = weekRecap({ ...base, foodDays: 2 }, null, []);
+    expect(r.enoughData).toBe(false);
+    expect(r.wins).toEqual([]);
+    expect(r.suggestion).toMatch(/rytinę apklausą/);
+  });
+  it("lists wins and one gentle suggestion, never restriction", () => {
+    const cur = { ...base, foodDays: 6, checkinDays: 5, avgSleep: 6.4, workouts: 2 };
+    const r = weekRecap(cur, { ...base, workouts: 1 }, [{ tone: "attention", text: "Miego mažiau." }]);
+    expect(r.enoughData).toBe(true);
+    expect(r.wins[0]).toMatch(/6 d\./);
+    expect(r.trends).toEqual(["Miego mažiau."]);
+    expect(r.suggestion).toMatch(/miegoti/);
+    expect(r.suggestion).not.toMatch(/mažiau valg|kalorij|atsidirb/i);
   });
 });

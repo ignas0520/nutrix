@@ -3,7 +3,7 @@
 import { useEffect, useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bookmark, Check, Loader2, MoreHorizontal, Play, Plus, Trash2, TrendingDown, TrendingUp, Trophy } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Bookmark, Check, Copy, Loader2, MoreHorizontal, Play, Plus, Trash2, TrendingDown, TrendingUp, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -21,7 +21,9 @@ import {
   addSet,
   deleteSet,
   deleteWorkout,
+  duplicateTemplate,
   finishWorkout,
+  moveExercise,
   removeExercise,
   renameWorkout,
   saveAsTemplate,
@@ -102,7 +104,12 @@ export function WorkoutLogger({
                   <Bookmark />
                   Išsaugoti kaip šabloną
                 </DropdownMenuItem>
-              ) : null}
+              ) : (
+                <DropdownMenuItem onSelect={() => run(() => duplicateTemplate(workout.id), (r) => router.push(`/workouts/${r.data!.id}`))}>
+                  <Copy />
+                  Kopijuoti šabloną
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={async () => {
@@ -133,10 +140,12 @@ export function WorkoutLogger({
           body="Pasirinkite pratimą iš bibliotekos arba sukurkite savo."
         />
       ) : (
-        workout.exercises.map((we) => (
+        workout.exercises.map((we, i) => (
           <ExerciseCard
             key={we.id}
             we={we}
+            isFirst={i === 0}
+            isLast={i === workout.exercises.length - 1}
             workoutId={workout.id}
             mode={mode}
             summary={workout.summary?.exercises.find((e) => e.exerciseId === we.exercise.id)?.progress ?? null}
@@ -255,7 +264,11 @@ function ExerciseCard({
   mode,
   summary,
   onSetCompleted,
+  isFirst,
+  isLast,
 }: {
+  isFirst: boolean;
+  isLast: boolean;
   we: WorkoutExercise;
   workoutId: string;
   mode: Mode;
@@ -326,6 +339,14 @@ function ExerciseCard({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            <DropdownMenuItem disabled={isFirst} onSelect={() => run(() => moveExercise(we.id, workoutId, "up"))}>
+              <ArrowUp />
+              Perkelti aukštyn
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={isLast} onSelect={() => run(() => moveExercise(we.id, workoutId, "down"))}>
+              <ArrowDown />
+              Perkelti žemyn
+            </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onSelect={() => run(() => removeExercise(we.id, workoutId))}>
               <Trash2 />
               Pašalinti pratimą

@@ -1,6 +1,6 @@
 import "server-only";
 import { requireUser } from "@/server/auth";
-import { escapeLike, rankFoods, searchStems } from "@/lib/food-search";
+import { escapeLike, foodDisplayName, foodSourceLabel, rankFoods, searchStems } from "@/lib/food-search";
 import { nutrientsForGrams, roundNutrients, sumNutrients, type Nutrients, type Per100g } from "@/lib/calc/nutrition";
 import { recipeNutrition, type RecipeNutrition } from "@/lib/calc/recipe";
 import { MEAL_TYPES, type MealType } from "@/lib/validation/nutrition";
@@ -300,6 +300,18 @@ export async function getDiaryDay(date: string): Promise<DiaryDay> {
 
 /* ───────────── saved meals ───────────── */
 
+export interface SavedMealItem {
+  /** Index in the saved meal (stable key for amount overrides). */
+  index: number;
+  name: string;
+  grams: number;
+  /** Current product values when the food still exists, else the saved snapshot. */
+  per100: Per100g;
+  current: boolean;
+  source: string | null;
+  isEstimate: boolean;
+}
+
 export interface SavedMeal {
   id: string;
   name: string;
@@ -307,6 +319,7 @@ export interface SavedMeal {
   itemCount: number;
   totals: Nutrients;
   itemNames: string[];
+  items: SavedMealItem[];
 }
 
 export async function getSavedMeals(): Promise<SavedMeal[]> {
@@ -320,9 +333,28 @@ export async function getSavedMeals(): Promise<SavedMeal[]> {
       .order("created_at", { ascending: false }),
     "išsaugoti valgiai",
   ) as unknown as Array<{ id: string; name: string | null; meal_type: MealType; meal_items: ItemRow[] }>;
+  const foodIds = [...new Set(rows.flatMap((m) => m.meal_items.map((i) => i.food_id).filter((x): x is string => !!x)))];
+  const foods = foodIds.length
+    ? new Map(((check(await supabase.from("foods").select(FOOD_COLS).in("id", foodIds), "produktai") as FoodRow[]).map((r) => [r.id, toFoodItem(r, user.id)])))
+    : new Map<string, FoodItem>();
   return rows.map((m) => {
-    const items = m.meal_items.map(toDiaryItem);
+    const sorted = [...m.meal_items].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    const savedItems: SavedMealItem[] = sorted.map((r, index) => {
+      const d = toDiaryItem(r);
+      const food = d.foodId ? foods.get(d.foodId) : undefined;
+      return {
+        index,
+        name: food ? foodDisplayName(food.name, food.preparation, food.brand) : d.name,
+        grams: d.grams,
+        per100: food ? food.per100 : d.per100,
+        current: !!food,
+        source: food ? foodSourceLabel(food) : null,
+        isEstimate: food ? food.isEstimate : d.isEstimate,
+      };
+    });
+    const items = savedItems.map((i) => ({ name: i.name, per100: i.per100, grams: i.grams }));
     return {
+      items: savedItems,
       id: m.id,
       name: m.name ?? "Valgis",
       mealType: m.meal_type,

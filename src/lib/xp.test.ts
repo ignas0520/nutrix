@@ -61,7 +61,7 @@ describe("buildXpSummary", () => {
     expect(s.quests.find((q) => q.id === "meals")).toMatchObject({ progress: 2, done: false });
     expect(s.quests.find((q) => q.id === "water")?.done).toBe(true);
     expect(s.badges.find((b) => b.id === "workout1")?.unlocked).toBe(true);
-    expect(s.badges.find((b) => b.id === "streak3")?.unlocked).toBe(true);
+    expect(s.badges.find((b) => b.id === "active7")?.current).toBe(3);
     expect(s.week).toHaveLength(7);
     expect(s.week.at(-1)).toEqual({ day: "2026-12-03", xp: 30 });
   });

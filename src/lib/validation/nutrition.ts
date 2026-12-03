@@ -96,7 +96,13 @@ export const saveTemplateSchema = z.object({
   name: z.string().trim().min(1, { error: "Įveskite pavadinimą." }).max(120),
 });
 
-export const useTemplateSchema = z.object({ templateId: uuid, date: isoDate, mealType });
+export const useTemplateSchema = z.object({
+  templateId: uuid,
+  date: isoDate,
+  mealType,
+  /** Optional per-item amounts chosen in the preview; grams null = leave that item out. */
+  amounts: z.array(z.object({ index: z.number().int().min(0).max(99), grams: grams.nullable() })).max(100).optional(),
+});
 export const copyMealSchema = z.object({ fromDate: isoDate, toDate: isoDate, mealType });
 
 /** Diary dates: any past day, up to today (Vilnius). */

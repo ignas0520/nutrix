@@ -5,7 +5,8 @@ import { QuickActions } from "@/components/dashboard/quick-actions";
 import { IosInstallHint } from "@/components/pwa/install-guide";
 import { UrlToast } from "@/components/dashboard/url-toast";
 import { getDashboard } from "@/server/dal/dashboard";
-import { getXpSummary } from "@/server/dal/xp";
+import { getUserSettings, getXpSummary } from "@/server/dal/xp";
+import { ReminderBanner } from "@/components/dashboard/reminder-banner";
 import { XpCard } from "@/components/xp/xp-card";
 import { getWeeklyReport } from "@/server/dal/analytics";
 import { lastCompletedWeek } from "@/lib/analytics";
@@ -31,7 +32,7 @@ function greeting(): string {
 export default async function DashboardPage() {
   const today = toVilniusDate();
   const lastWeek = lastCompletedWeek(today);
-  const [{ summary, displayName, isMinor }, lastReport, xp] = await Promise.all([getDashboard(today), getWeeklyReport(lastWeek.start), getXpSummary(today)]);
+  const [{ summary, displayName, isMinor }, lastReport, xp, settings] = await Promise.all([getDashboard(today), getWeeklyReport(lastWeek.start), getXpSummary(today), getUserSettings()]);
   return (
     <div className="space-y-8">
       <Suspense>
@@ -52,6 +53,17 @@ export default async function DashboardPage() {
         </Link>
       ) : null}
       <IosInstallHint />
+      <ReminderBanner
+        today={today}
+        settings={settings.reminders}
+        state={{
+          waterLogged: summary.water.entries > 0,
+          morningDone: summary.checkins.morningDone,
+          eveningDone: summary.checkins.eveningDone,
+          workoutToday: summary.workout.status !== "none",
+          reportDone: !!lastReport,
+        }}
+      />
       <XpCard xp={xp} />
       <DashboardView
         summary={summary}

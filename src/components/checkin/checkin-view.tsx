@@ -271,6 +271,7 @@ function MorningSummary({ day, onEdit }: { day: CheckinDay; onEdit: () => void }
           <Row label="Nuotaika" value={m.mood} />
           <Row label="Raumenų skausmas" value={m.soreness !== null ? `${m.soreness}/5` : null} />
           <Row label="Neįprastas skausmas" value={m.painNotes} />
+          {m.painNotes?.trim() ? <p className="py-2 text-xs text-muted-foreground">Programa skausmo nevertina. Jei jis neįprastas, stiprėja ar nepraeina – kreipkitės į gydytoją ar kineziterapeutą.</p> : null}
           <Row label="Planuojama treniruotė" value={m.plannedWorkout} />
           <Row label="Svoris" value={m.weightKg !== null ? `${formatNumber(m.weightKg)} kg` : null} />
           <Row label="Pastabos" value={m.notes} />
@@ -391,6 +392,7 @@ function EveningSummary({ day, onEdit }: { day: CheckinDay; onEdit: () => void }
           <Row label="Pasitenkinimas valgiais" value={e.mealSatisfaction !== null ? `${e.mealSatisfaction}/5` : null} />
           <Row label="Nuotaika" value={e.mood} />
           <Row label="Neįprastas skausmas" value={e.painNotes} />
+          {e.painNotes?.trim() ? <p className="py-2 text-xs text-muted-foreground">Programa skausmo nevertina. Jei jis neįprastas, stiprėja ar nepraeina – kreipkitės į gydytoją ar kineziterapeutą.</p> : null}
           <Row label="Kas pavyko" value={e.wentWell} />
           <Row label="Rytoj pagerinti" value={e.improveTomorrow} />
         </dl>

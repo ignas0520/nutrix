@@ -2,7 +2,9 @@ import type { LucideIcon } from "lucide-react";
 import { Crown, Droplets, Dumbbell, Flame, Lock, Moon, ScanBarcode, Sparkles, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatNumber } from "@/i18n";
-import { XP_RULES, type Badge, type XpSummary } from "@/lib/xp";
+import { XP_RULES, type Badge } from "@/lib/xp";
+import type { ProgressSummary } from "@/server/dal/xp";
+import { WeeklyGoalsPanel } from "./weekly-goals";
 import { LevelBadge } from "./level-badge";
 
 const ICONS: Record<Badge["icon"], LucideIcon> = {
@@ -18,8 +20,8 @@ const ICONS: Record<Badge["icon"], LucideIcon> = {
 
 const WEEKDAY = new Intl.DateTimeFormat("lt-LT", { weekday: "short", timeZone: "UTC" });
 
-export function AchievementsView({ xp, isMinor }: { xp: XpSummary; isMinor: boolean }) {
-  const { level, streak } = xp;
+export function AchievementsView({ xp, isMinor }: { xp: ProgressSummary; isMinor: boolean }) {
+  const { level, weekly } = xp;
   const pct = Math.min(100, (level.intoLevel / level.forNext) * 100);
   const maxWeek = Math.max(50, ...xp.week.map((d) => d.xp));
   const unlocked = xp.badges.filter((b) => b.unlocked).length;
@@ -59,19 +61,23 @@ export function AchievementsView({ xp, isMinor }: { xp: XpSummary; isMinor: bool
 
       <section aria-label="Serija" className="grid grid-cols-3 gap-3">
         {[
-          ["Dabartinė serija", `${streak.current} d.`, Flame],
-          ["Geriausia serija", `${streak.best} d.`, Crown],
+          ["Savaitės iš eilės", `${weekly.weekStreak}`, Flame],
+          ["Pavykusios savaitės", `${weekly.keptWeeks}`, Crown],
           ["Šiandien", `+${xp.todayXp} XP`, Sparkles],
         ].map(([label, value, Icon]) => {
           const I = Icon as LucideIcon;
           return (
             <div key={label as string} className="rounded-2xl bg-card p-3 ring-1 ring-foreground/[0.06]">
-              <I className={cn("size-4", I === Flame && streak.current > 0 ? "text-orange-400" : "text-primary")} aria-hidden />
+              <I className={cn("size-4", I === Flame && weekly.weekStreak > 0 ? "text-orange-400" : "text-primary")} aria-hidden />
               <p className="tabular mt-1.5 text-lg font-semibold leading-tight">{value as string}</p>
               <p className="text-[11px] text-muted-foreground">{label as string}</p>
             </div>
           );
         })}
+      </section>
+
+      <section className="rounded-3xl bg-card p-4 ring-1 ring-foreground/[0.06] sm:p-5">
+        <WeeklyGoalsPanel weekly={weekly} />
       </section>
 
       <section aria-labelledby="week-xp" className="rounded-3xl bg-card p-4 ring-1 ring-foreground/[0.06] sm:p-5">
@@ -144,7 +150,7 @@ export function AchievementsView({ xp, isMinor }: { xp: XpSummary; isMinor: bool
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-xs text-muted-foreground">Serija tęsiasi, kol kasdien įrašote bent vieną dalyką. Šiandienos įrašas gali palaukti iki vakaro.</p>
+        <p className="mt-3 text-xs text-muted-foreground">Serija skaičiuojama savaitėmis: savaitė pavyksta, kai pasiekiate bent pusę savo pasirinktų savaitės tikslų. Einamoji savaitė serijos nenutraukia, o praleista diena nėra nesėkmė.</p>
       </section>
     </div>
   );

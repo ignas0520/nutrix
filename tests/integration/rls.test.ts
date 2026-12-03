@@ -56,6 +56,24 @@ describe("row level security", () => {
     expect(mine).toEqual([{ steps: 8000 }]);
   });
 
+  it("weekly goals and reminders are private to the owner", async () => {
+    await asUser(db, ALICE, () =>
+      db.query("update public.user_preferences set weekly_goals = '{\"enabled\": true}', reminders = '{\"enabled\": false}' where user_id = $1", [ALICE]),
+    );
+    const bobUpdated = await asUser(db, BOB, async () =>
+      (await db.query("update public.user_preferences set weekly_goals = '{}' where user_id = $1", [ALICE])).affectedRows,
+    );
+    expect(bobUpdated).toBe(0);
+    const bobSees = await asUser(db, BOB, async () => (await db.query<{ user_id: string }>("select user_id from public.user_preferences")).rows);
+    expect(bobSees.map((r) => r.user_id)).toEqual([BOB]);
+    const mine = await asUser(db, ALICE, async () =>
+      (await db.query<{ weekly_goals: unknown }>("select weekly_goals from public.user_preferences")).rows,
+    );
+    expect(mine).toEqual([{ weekly_goals: { enabled: true } }]);
+    // Must be a JSON object
+    await expect(asUser(db, ALICE, () => db.query("update public.user_preferences set reminders = '[]' where user_id = $1", [ALICE]))).rejects.toThrow(/reminders_object/);
+  });
+
   it("cannot insert rows on behalf of another user", async () => {
     await expect(
       asUser(db, BOB, () =>
