@@ -1,0 +1,177 @@
+import "server-only";
+import { ApiError, GoogleGenAI, type Content, type GenerateContentConfig, type GenerateContentResponse } from "@google/genai";
+import { AiError, type AiMessage, type AiProvider, type AiRequest, type AiResponse, type AiStreamHandlers } from "./provider";
+
+/** Override with GEMINI_MODEL. */
+export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+/** Tried in order when the main model is overloaded or unavailable. Override with GEMINI_FALLBACK_MODELS (comma-separated). */
+export const DEFAULT_GEMINI_FALLBACKS = ["gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+/** No new attempt starts after this long, so the user gets an answer or a clear error quickly. */
+export const FALLBACK_DEADLINE_MS = 45_000;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** What to do after a failed attempt: retry the same model, move to the next one, or give up. */
+export function nextStep(error: unknown): "retry" | "next" | "stop" {
+  if (!(error instanceof ApiError)) return "stop";
+  if (error.status === 503 || error.status === 500) return "retry"; // overloaded / transient
+  if (error.status === 429 || error.status === 404) return "next"; // this model's quota used up / not available to this key
+  return "stop";
+}
+
+/**
+ * Runs `attempt` on each model in turn: a transient error is retried once on the
+ * same model, quota/availability errors move on to the next model, anything else
+ * (bad key, refusal, invalid request) stops immediately. Throws the last error.
+ */
+export async function runWithFallback<T>(
+  models: string[],
+  attempt: (model: string) => Promise<T>,
+  opts: { wait?: (ms: number) => Promise<void>; log?: (msg: string) => void; deadlineMs?: number; now?: () => number } = {},
+): Promise<T> {
+  const wait = opts.wait ?? sleep;
+  const now = opts.now ?? Date.now;
+  const stopAt = now() + (opts.deadlineMs ?? FALLBACK_DEADLINE_MS);
+  let lastError: unknown = new AiError("unavailable", "no model to try");
+  for (const model of models) {
+    for (let tryNo = 0; tryNo < 2; tryNo++) {
+      if (now() >= stopAt) {
+        opts.log?.("[ai:gemini] time budget used up, giving up");
+        throw lastError;
+      }
+      try {
+        return await attempt(model);
+      } catch (error) {
+        lastError = error;
+        const step = nextStep(error);
+        opts.log?.(`[ai:gemini] ${model} failed (${error instanceof ApiError ? error.status : "error"}) → ${step}`);
+        if (step === "stop") throw error;
+        if (step === "next") break;
+        if (tryNo === 0) await wait(800);
+      }
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Google Gemini adapter (official @google/genai SDK, Gemini Developer API key
+ * from Google AI Studio). Server-side only; the key never reaches the browser.
+ */
+export class GeminiProvider implements AiProvider {
+  readonly name = "gemini";
+  private readonly client: GoogleGenAI;
+  private readonly models: string[];
+
+  constructor(apiKey: string, model?: string, fallbacks: string[] = DEFAULT_GEMINI_FALLBACKS) {
+    // The SDK retries 5× with up to 60 s waits by default; retries are handled by
+    // runWithFallback instead, so the user never waits minutes. Hard cap per request.
+    this.client = new GoogleGenAI({ apiKey, httpOptions: { timeout: 90_000, retryOptions: { attempts: 1 } } });
+    this.models = [...new Set([model || DEFAULT_GEMINI_MODEL, ...fallbacks].filter(Boolean))];
+  }
+
+  async generate(req: AiRequest): Promise<AiResponse> {
+    try {
+      return await runWithFallback(
+        this.models,
+        async (model) => {
+          const res = await this.client.models.generateContent({ model, contents: toGeminiContents(req.messages), config: toGeminiConfig(req) });
+          return { text: finalText(res), model: res.modelVersion ?? model };
+        },
+        { log: console.warn },
+      );
+    } catch (error) {
+      throw toAiError(error);
+    }
+  }
+
+  async stream(req: AiRequest, handlers: AiStreamHandlers): Promise<AiResponse> {
+    let shown = false; // text already sent to the user from a failed attempt
+    try {
+      return await runWithFallback(
+        this.models,
+        async (model) => {
+          if (shown) {
+            handlers.onReset?.(); // a new attempt starts: discard the partial answer on screen
+            shown = false;
+          }
+          const stream = await this.client.models.generateContentStream({ model, contents: toGeminiContents(req.messages), config: toGeminiConfig(req) });
+          let text = "";
+          let last: GenerateContentResponse | null = null;
+          let modelVersion: string | undefined;
+          for await (const chunk of stream) {
+            last = chunk;
+            modelVersion ??= chunk.modelVersion;
+            checkBlocked(chunk);
+            const delta = chunk.text;
+            if (delta) {
+              text += delta;
+              shown = true;
+              handlers.onText(delta);
+            }
+          }
+          if (last) checkBlocked(last);
+          if (!text.trim()) throw new AiError("failed", `empty response (${last?.candidates?.[0]?.finishReason ?? "no candidates"})`);
+          return { text: text.trim(), model: modelVersion ?? model };
+        },
+        { log: console.warn },
+      );
+    } catch (error) {
+      throw toAiError(error);
+    }
+  }
+}
+
+/** Our provider-neutral messages → Gemini contents ("assistant" is "model" there). */
+export function toGeminiContents(messages: AiMessage[]): Content[] {
+  return messages.map((m) => ({
+    role: m.role === "assistant" ? "model" : "user",
+    parts:
+      typeof m.content === "string"
+        ? [{ text: m.content }]
+        : m.content.map((p) => (p.type === "text" ? { text: p.text } : { inlineData: { mimeType: p.mediaType, data: p.base64 } })),
+  }));
+}
+
+export function toGeminiConfig(req: AiRequest): GenerateContentConfig {
+  return {
+    systemInstruction: req.system,
+    // Thinking models spend part of the output budget on reasoning; leave headroom for the answer.
+    maxOutputTokens: (req.maxTokens ?? 8000) + 4000,
+    ...(req.jsonSchema ? { responseMimeType: "application/json", responseJsonSchema: req.jsonSchema } : {}),
+  };
+}
+
+const REFUSAL_FINISH = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "RECITATION"]);
+
+/** Throws AiError("refused") when the prompt or the answer was blocked by the provider. */
+export function checkBlocked(res: Pick<GenerateContentResponse, "promptFeedback" | "candidates">): void {
+  const block = res.promptFeedback?.blockReason;
+  if (block) throw new AiError("refused", String(block));
+  const finish = res.candidates?.[0]?.finishReason;
+  if (finish && REFUSAL_FINISH.has(String(finish))) throw new AiError("refused", String(finish));
+}
+
+function finalText(res: GenerateContentResponse): string {
+  checkBlocked(res);
+  const text = res.text?.trim();
+  if (!text) throw new AiError("failed", `empty response (${res.candidates?.[0]?.finishReason ?? "no candidates"})`);
+  return text;
+}
+
+export function toAiError(error: unknown): AiError {
+  if (error instanceof AiError) return error;
+  // Server log for diagnosis: provider status + message only (no key, no user content).
+  const detail = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 400) : String(error).slice(0, 200);
+  console.warn(`[ai:gemini] ${error instanceof ApiError ? error.status : (error as Error)?.name ?? "error"}: ${detail}`);
+  if (error instanceof ApiError) {
+    if (error.status === 429) return new AiError("rate_limited", "rate limited");
+    if (error.status === 401 || error.status === 403) return new AiError("not_configured", "authentication failed");
+    // An invalid key is reported as 400 by the Gemini API.
+    if (error.status === 400 && /api key/i.test(error.message)) return new AiError("not_configured", "invalid API key");
+    if (error.status >= 500) return new AiError("unavailable", `status ${error.status}`);
+    return new AiError("failed", `status ${error.status}`);
+  }
+  if (error instanceof TypeError && /fetch|network/i.test(error.message)) return new AiError("unavailable", "connection failed");
+  return new AiError("failed", error instanceof Error ? error.message : "unknown error");
+}

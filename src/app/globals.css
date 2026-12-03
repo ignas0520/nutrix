@@ -1,0 +1,176 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * NUTRIX design tokens. Dark-only by design.
+ * shadcn names are kept so generated components work unchanged:
+ *   primary   = brand lime (#A3E635) — main actions, active nav, progress
+ *   accent    = hover/selected surface (shadcn meaning, NOT the brand colour)
+ *   muted     = secondary surface; muted-foreground = secondary text
+ */
+:root {
+  color-scheme: dark;
+
+  --background: #0b0d10;
+  --foreground: #ffffff;
+  --card: #15191f;
+  --card-foreground: #ffffff;
+  --popover: #15191f;
+  --popover-foreground: #ffffff;
+  --surface: #1d232b;
+
+  --primary: #a3e635;
+  --primary-foreground: #0b0d10;
+  --secondary: #1d232b;
+  --secondary-foreground: #ffffff;
+  --muted: #1d232b;
+  --muted-foreground: #8b95a3;
+  --accent: #232a33;
+  --accent-foreground: #ffffff;
+
+  --destructive: #f87171;
+  --warning: #fbbf24;
+  --success: #a3e635;
+  --info: #38bdf8;
+
+  --border: rgb(255 255 255 / 0.08);
+  --input: rgb(255 255 255 / 0.12);
+  --ring: rgb(163 230 53 / 0.6);
+
+  /* Nutrient + data colours (consistent everywhere: rings, bars, charts) */
+  --kcal: #a3e635;
+  --protein: #38bdf8;
+  --carbs: #fbbf24;
+  --fat: #f472b6;
+  --fiber: #34d399;
+  --water: #60a5fa;
+
+  --chart-1: #a3e635;
+  --chart-2: #38bdf8;
+  --chart-3: #fbbf24;
+  --chart-4: #f472b6;
+  --chart-5: #a78bfa;
+
+  --radius: 0.875rem;
+
+  --sidebar: #0f1216;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #a3e635;
+  --sidebar-primary-foreground: #0b0d10;
+  --sidebar-accent: #1d232b;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.06);
+  --sidebar-ring: rgb(163 230 53 / 0.6);
+
+  /* Layout */
+  --bottom-nav-h: 4rem;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-heading: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-surface: var(--surface);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --color-info: var(--info);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-kcal: var(--kcal);
+  --color-protein: var(--protein);
+  --color-carbs: var(--carbs);
+  --color-fat: var(--fat);
+  --color-fiber: var(--fiber);
+  --color-water: var(--water);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  /* iOS zooms into inputs under 16px; keep form text at 16px on touch screens. */
+  @media (pointer: coarse) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+  /* Tabular figures for all numbers in the UI */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
