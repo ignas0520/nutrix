@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@google/genai";
-import { checkBlocked, runWithFallback, toAiError, toGeminiConfig, toGeminiContents } from "./gemini";
+import { ATTEMPT_TIMEOUT_MS, checkBlocked, runWithFallback, toAiError, toGeminiConfig, toGeminiContents } from "./gemini";
 import { aiProviderName, getAiProvider, isAiConfigured } from "./index";
 import { AiError } from "./provider";
 
@@ -98,6 +98,41 @@ describe("retry and model fallback", () => {
       ),
     ).rejects.toThrow("e503");
     expect(calls).toEqual(["a", "a"]);
+  });
+
+  it("moves to the next model when one times out (504 DEADLINE_EXCEEDED or our own timeout)", async () => {
+    const calls: string[] = [];
+    const timeout = Object.assign(new Error("This operation was aborted"), { name: "TimeoutError" });
+    const out = await runWithFallback(
+      ["slow", "hung", "fast"],
+      async (m) => {
+        calls.push(m);
+        if (m === "slow") throw err(504);
+        if (m === "hung") throw timeout;
+        return `ok:${m}`;
+      },
+      noWait,
+    );
+    expect(out).toBe("ok:fast");
+    expect(calls).toEqual(["slow", "hung", "fast"]); // no retry of a slow model
+  });
+
+  it("gives each attempt at most ATTEMPT_TIMEOUT_MS, and the rest of the budget to the next model", async () => {
+    let t = 0;
+    const budgets: number[] = [];
+    await runWithFallback(
+      ["a", "b"],
+      async (m, timeoutMs) => {
+        budgets.push(timeoutMs);
+        if (m === "a") {
+          t += timeoutMs; // hangs until its timeout
+          throw err(504);
+        }
+        return "ok";
+      },
+      { wait: async () => {}, now: () => t, deadlineMs: 55_000 },
+    );
+    expect(budgets).toEqual([ATTEMPT_TIMEOUT_MS, 55_000 - ATTEMPT_TIMEOUT_MS]);
   });
 
   it("throws the last error when every model is overloaded", async () => {

@@ -7,14 +7,27 @@ export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 /** Tried in order when the main model is overloaded or unavailable. Override with GEMINI_FALLBACK_MODELS (comma-separated). */
 export const DEFAULT_GEMINI_FALLBACKS = ["gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
 /** No new attempt starts after this long, so the user gets an answer or a clear error quickly. */
-export const FALLBACK_DEADLINE_MS = 45_000;
+export const FALLBACK_DEADLINE_MS = 55_000;
+/**
+ * One model may take at most this long (non-streaming calls). A model that hangs
+ * (seen: 89 s, then 504 DEADLINE_EXCEEDED) must not use up the whole budget —
+ * the next, faster model gets the rest.
+ */
+export const ATTEMPT_TIMEOUT_MS = 28_000;
+
+/** Client-side timeout / abort (our AbortSignal fired) — not an API error. */
+export function isTimeout(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error.name === "AbortError" || error.name === "TimeoutError" || /aborted|timed? ?out|deadline/i.test(error.message);
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** What to do after a failed attempt: retry the same model, move to the next one, or give up. */
 export function nextStep(error: unknown): "retry" | "next" | "stop" {
-  if (!(error instanceof ApiError)) return "stop";
-  if (error.status === 503 || error.status === 500) return "retry"; // overloaded / transient
+  if (!(error instanceof ApiError)) return isTimeout(error) ? "next" : "stop";
+  if (error.status === 504 || error.status === 408) return "next"; // this model is too slow right now: try a faster one
+  if (error.status === 503 || error.status === 500 || error.status === 502) return "retry"; // overloaded / transient
   if (error.status === 429 || error.status === 404) return "next"; // this model's quota used up / not available to this key
   return "stop";
 }
@@ -26,7 +39,7 @@ export function nextStep(error: unknown): "retry" | "next" | "stop" {
  */
 export async function runWithFallback<T>(
   models: string[],
-  attempt: (model: string) => Promise<T>,
+  attempt: (model: string, timeoutMs: number) => Promise<T>,
   opts: { wait?: (ms: number) => Promise<void>; log?: (msg: string) => void; deadlineMs?: number; now?: () => number } = {},
 ): Promise<T> {
   const wait = opts.wait ?? sleep;
@@ -40,7 +53,8 @@ export async function runWithFallback<T>(
         throw lastError;
       }
       try {
-        return await attempt(model);
+        // Leave at least 8 s so a last, fast model can still answer.
+        return await attempt(model, Math.max(8_000, Math.min(ATTEMPT_TIMEOUT_MS, stopAt - now())));
       } catch (error) {
         lastError = error;
         const step = nextStep(error);
@@ -74,8 +88,12 @@ export class GeminiProvider implements AiProvider {
     try {
       return await runWithFallback(
         this.models,
-        async (model) => {
-          const res = await this.client.models.generateContent({ model, contents: toGeminiContents(req.messages), config: toGeminiConfig(req) });
+        async (model, timeoutMs) => {
+          const res = await this.client.models.generateContent({
+            model,
+            contents: toGeminiContents(req.messages),
+            config: { ...toGeminiConfig(req), abortSignal: AbortSignal.timeout(timeoutMs) },
+          });
           return { text: finalText(res), model: res.modelVersion ?? model };
         },
         { log: console.warn },
