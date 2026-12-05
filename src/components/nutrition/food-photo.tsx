@@ -17,6 +17,8 @@ import { prepareImage } from "@/components/progress/photo-upload";
 import { analyzeFoodPhoto, saveFoodPhotoItems, type AnalyzeResult, type AnalyzedItem, type PhotoMatch } from "@/server/actions/food-photo";
 
 const r0 = (n: number) => formatNumber(n, { maximumFractionDigits: 0 });
+/** Tap-to-add starters for the description (the user completes the numbers). */
+const HINT_CHIPS = ["apie ___ g", "riebumas ___ %", "be aliejaus", "kepta aliejuje", "virta", "su padažu", "su sūriu"];
 
 interface Row {
   key: string;
@@ -86,6 +88,7 @@ export function FoodPhoto({
   const [meal, setMeal] = useState<MealType>(initialMeal);
   const [image, setImage] = useState<string | null>(null);
   const [hint, setHint] = useState("");
+  const hintRef = useRef<HTMLTextAreaElement>(null);
   const [preparing, setPreparing] = useState(false);
   const [result, setResult] = useState<Extract<AnalyzeResult, { status: "success" }> | null>(preview ?? null);
   const [rows, setRows] = useState<Row[]>(() => (preview ? toRows(preview.items) : []));
@@ -112,10 +115,16 @@ export function FoodPhoto({
 
   const analyze = () =>
     startAnalyze(async () => {
-      if (!image && hint.trim().length < 2) return;
+      // Drop chip parts whose blank ("___") was never filled in.
+      const clean = hint
+        .split(",")
+        .filter((p) => !p.includes("___"))
+        .join(",")
+        .trim();
+      if (!image && clean.length < 2) return;
       let res: AnalyzeResult;
       try {
-        res = await analyzeFoodPhoto({ image: image ?? undefined, hint: hint.trim() || undefined });
+        res = await analyzeFoodPhoto({ image: image ?? undefined, hint: clean || undefined });
       } catch {
         toast.error("Nėra ryšio. Nuotraukų atpažinimas veikia tik prisijungus.");
         return;
@@ -246,20 +255,49 @@ export function FoodPhoto({
             </div>
           )}
 
-          <label className="block space-y-1.5">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              <PencilLine className="size-4 text-muted-foreground" aria-hidden />
-              Ką valgote? <span className="font-normal text-muted-foreground">(neprivaloma)</span>
-            </span>
-            <Input
+          <div className="space-y-2">
+            <label htmlFor="food-hint" className="flex items-center gap-1.5 text-sm font-medium">
+              <PencilLine className="size-4 text-primary" aria-hidden />
+              {image ? "Aprašykite, kas nuotraukoje" : "Ką valgote?"} <span className="font-normal text-muted-foreground">(neprivaloma)</span>
+            </label>
+            <textarea
+              ref={hintRef}
+              id="food-hint"
               value={hint}
               onChange={(e) => setHint(e.target.value)}
               maxLength={FOOD_HINT_MAX}
-              placeholder="pvz. makaronai su faršu ~300 g; Bounty mini 10,3 g"
+              rows={2}
+              placeholder="pvz. makaronai su faršu, faršas ne riebesnis nei 20 %, apie 350 g"
               disabled={analyzing}
+              className="w-full resize-none rounded-xl border border-input bg-transparent px-3 py-2.5 text-base outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60 sm:text-sm"
             />
-            <span className="block text-xs text-muted-foreground">Nurodytas svoris ar kiekis bus naudojamas tiksliai. Galima ir be nuotraukos.</span>
-          </label>
+            <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]" role="group" aria-label="Greitai pridėti">
+              {HINT_CHIPS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  disabled={analyzing}
+                  onClick={() => {
+                    const next = (hint.trim() ? `${hint.trim().replace(/[,;]$/, "")}, ${c}` : c).slice(0, FOOD_HINT_MAX);
+                    setHint(next);
+                    // Put the cursor on the blank so the user only types the number.
+                    requestAnimationFrame(() => {
+                      const el = hintRef.current;
+                      if (!el) return;
+                      el.focus();
+                      const at = next.lastIndexOf("___");
+                      if (at >= 0) el.setSelectionRange(at, at + 3);
+                      else el.setSelectionRange(next.length, next.length);
+                    });
+                  }}
+                  className="h-8 shrink-0 rounded-full bg-muted px-3 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  + {c}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">AI naudos jūsų aprašymą: kiekį, riebumą, ingredientus, gaminimo būdą. Galima ir be nuotraukos.</p>
+          </div>
 
           {!image && hint.trim().length >= 2 && !analyzing ? (
             <Button size="lg" className="w-full" onClick={analyze}>
@@ -323,6 +361,17 @@ export function FoodPhoto({
                 {MEAL_LABELS[m]}
               </button>
             ))}
+          </div>
+
+          <div className="flex items-start gap-3 rounded-2xl bg-card p-3 text-sm ring-1 ring-foreground/[0.06]">
+            <PencilLine className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+            <p className="min-w-0 flex-1">
+              <span className="block text-xs text-muted-foreground">Jūsų aprašymas</span>
+              <span className={cn(!hint.trim() && "text-muted-foreground")}>{hint.trim() || "Nepridėtas"}</span>
+            </p>
+            <Button size="sm" variant="secondary" onClick={retryWithHint}>
+              {hint.trim() ? "Pataisyti" : "Pridėti"}
+            </Button>
           </div>
 
           <div className="flex items-start gap-3 rounded-2xl bg-warning/10 p-4 text-sm ring-1 ring-warning/25">

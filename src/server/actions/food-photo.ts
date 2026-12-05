@@ -61,7 +61,7 @@ export async function analyzeFoodPhoto(input: { image?: unknown; hint?: unknown 
   const policy = agePolicy(profile.date_of_birth, toVilniusDate());
   const ask = img
     ? hint
-      ? `Atpažink maistą šioje nuotraukoje. Vartotojo aprašymas (pirmenybė kiekiams ir pavadinimams): ${userText(hint)}`
+      ? `Atpažink maistą šioje nuotraukoje. Vartotojo aprašymas (pirmenybė pavadinimams, kiekiams, sudėčiai ir maistinėms vertėms): ${userText(hint)}`
       : "Atpažink maistą šioje nuotraukoje. Jei matosi pakuotė, perskaityk jos svorį."
     : `Nuotraukos nėra. Įvertink maistą pagal vartotojo aprašymą: ${userText(hint)}`;
 

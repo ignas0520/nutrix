@@ -112,5 +112,8 @@ describe("portion weights", () => {
   it("tells the model to read package weights and to treat mixed dishes as one item", () => {
     expect(FOOD_PHOTO_TASK).toMatch(/etiketėje matosi svoris/);
     expect(FOOD_PHOTO_TASK).toMatch(/makaronai su faršu/);
+    // The description also changes composition / nutrition values, not just grams.
+    expect(FOOD_PHOTO_TASK).toMatch(/riebumas/);
+    expect(FOOD_PHOTO_TASK).toContain("Perskaičiuok *_100g");
   });
 });

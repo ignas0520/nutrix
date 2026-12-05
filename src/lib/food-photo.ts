@@ -14,7 +14,7 @@ export const MAX_IMAGE_BASE64_CHARS = 900_000;
 export const PHOTO_MAX_EDGE_PX = 1024;
 export const PHOTO_RATE_LIMIT = { perMinute: 4, perDay: 40 } as const;
 /** Optional description the user types ("makaronai su faršu", "Bounty mini 10,3 g"). */
-export const FOOD_HINT_MAX = 200;
+export const FOOD_HINT_MAX = 300;
 
 /** Where an item's weight came from: printed label, the user's own words, counted pieces, or a visual estimate. */
 export type GramsSource = "label" | "user" | "count" | "estimate";
@@ -158,6 +158,9 @@ export const FOOD_PHOTO_TASK = [
   "  3) count: jei aiškiai suskaičiuojami vienetai (kiaušiniai, sausainiai, vaisiai, saldainiai), svoris = vienetų skaičius × tipinis vieneto svoris.",
   "  4) estimate: kitaip vertink pagal lėkštės (~26 cm), šakutės (~20 cm), rankos ar pakuotės dydį. Nedidink porcijų „dėl atsargos“.",
   "- *_100g: 100 g maistinės vertės. Firminiam supakuotam produktui (batonėliai, jogurtai, gėrimai) – to konkretaus produkto vertės, jei jas žinai arba matai etiketėje; kitaip – tipinės tokio paruošto produkto. fiber_100g = null, jei nežinai.",
+  "- Vartotojo aprašymas turi pirmenybę prieš tai, ką matai, ir taikomas ne tik kiekiams, bet ir SUDĖČIAI bei maistinėms vertėms:",
+  "  riebumas (pvz. „faršas iki 20 % riebumo“, „pienas 0,5 %“, „liesa varškė“), ingredientai (pvz. „su sūriu“, „be aliejaus“), gaminimo būdas („virta“, „kepta aliejuje“), prekės ženklas ar produkto tipas.",
+  "  Perskaičiuok *_100g pagal tai (pvz. makaronai su faršu, kai faršas ≤ 20 % riebumo, turi mažiau riebalų nei su riebiu faršu) ir name įrašyk tą detalę. note lauke trumpai paminėk, kaip pritaikei aprašymą.",
   "- confidence: high – kai produktas aiškus IR svoris iš etiketės, aprašymo ar suskaičiuotas; low – kai produktas neaiškus ar paslėptas, o porcija tik spėjama.",
   "- note prie produkto: trumpai, kas gali būti netikslu (pvz. „gali būti aliejaus ar padažo“), arba tuščia eilutė.",
   "- Bendras note: viena trumpa pastaba lietuviškai arba tuščia eilutė.",
