@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/common/page-header";
 import { CoachView } from "@/components/coach/coach-view";
+import { TargetsButton } from "@/components/dashboard/targets-dialog";
 import { getConversationMessages, getMemory, listConversations } from "@/server/dal/coach";
 import { isAiConfigured } from "@/server/ai";
 import { uuid } from "@/lib/validation/nutrition";
@@ -17,6 +18,7 @@ export default async function CoachPage({ searchParams }: PageProps<"/coach">) {
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader title={t("nav.coach")} description="Klauskite apie mitybą, aktyvumą, treniruotes ir atsistatymą." />
+      <TargetsButton label="Sukurti dienos orientyrus pagal mano duomenis" variant="secondary" className="w-full sm:w-auto" />
       <CoachView
         key={conversationId ?? "new"}
         conversationId={conversationId}

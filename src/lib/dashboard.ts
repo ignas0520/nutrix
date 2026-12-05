@@ -52,6 +52,8 @@ export interface DashboardInput {
 }
 
 export interface DashboardSummary {
+  /** A daily_goals row exists (targets were set). */
+  hasGoals: boolean;
   nutrition: {
     totals: Nutrients;
     itemCount: number;
@@ -155,6 +157,7 @@ export function buildDashboardSummary(input: DashboardInput): DashboardSummary {
       targetMl: input.goals?.waterMl ?? null,
     },
     steps: { value: input.steps, target: input.goals?.steps ?? null },
+    hasGoals: input.goals !== null,
     activity: {
       minutes: summary.totalActiveMinutes,
       entries: input.activities.map((a) => ({

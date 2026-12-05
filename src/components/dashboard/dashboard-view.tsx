@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Circle, Droplets, Dumbbell, Footprints, Moon, Scale, Timer, Utensils, Zap } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { TargetsButton } from "./targets-dialog";
+import { remainingLabel } from "@/lib/calc/targets";
 import { ProgressRing } from "@/components/common/progress-ring";
 import { NutrientBar } from "@/components/common/nutrient-bar";
 import { StatCard } from "@/components/common/stat-card";
@@ -32,6 +34,7 @@ export function DashboardView({
   return (
     <div className="space-y-8">
       <CheckinStatus morningDone={s.checkins.morningDone} eveningDone={s.checkins.eveningDone} />
+      {!s.hasGoals ? <GoalSetupCard isMinor={isMinor} /> : null}
       {quickActions}
 
       <div className="grid gap-4 lg:grid-cols-5">
@@ -44,14 +47,26 @@ export function DashboardView({
           label="Žingsniai"
           icon={Footprints}
           value={s.steps.value === null ? null : formatNumber(s.steps.value)}
-          hint={s.steps.value === null ? "Šiandien neįrašyta" : s.steps.target ? `Orientyras: ${formatNumber(s.steps.target)}` : undefined}
+          hint={
+            s.steps.value === null
+              ? s.steps.target
+                ? `Orientyras: ${formatNumber(s.steps.target)}`
+                : "Šiandien neįrašyta"
+              : (remainingLabel(s.steps.value, s.steps.target, "") ?? undefined)
+          }
         />
         <StatCard
           label={t("nutrients.water")}
           icon={Droplets}
           value={s.water.entries === 0 ? null : formatNumber(s.water.totalMl)}
           unit="ml"
-          hint={s.water.entries === 0 ? "Šiandien neįrašyta" : s.water.targetMl ? `Orientyras: ${formatNumber(s.water.targetMl)} ml` : undefined}
+          hint={
+            s.water.entries === 0
+              ? s.water.targetMl
+                ? `Orientyras: ${formatNumber(s.water.targetMl)} ml`
+                : "Šiandien neįrašyta"
+              : (remainingLabel(s.water.totalMl, s.water.targetMl, "ml") ?? undefined)
+          }
         />
         <StatCard
           label="Svoris"
@@ -121,15 +136,16 @@ function NutritionCard({ s, className }: { s: DashboardSummary; className?: stri
           Mityba šiandien
           {n.hasEstimates ? <DataBadge status="estimate" /> : null}
         </CardTitle>
-        <CardDescription>
-          {n.kcalTarget ? "Orientyras, ne riba." : "Suvartota pagal įrašus."}
+        <CardDescription className="flex flex-wrap items-center justify-between gap-2">
+          <span>{n.kcalTarget || n.proteinTarget ? "Orientyrai – gairės, ne ribos." : "Suvartota pagal įrašus."}</span>
+          {s.hasGoals ? <TargetsButton label="Keisti orientyrus" variant="ghost" className="-my-2 h-8 px-2 text-xs" /> : null}
         </CardDescription>
       </CardHeader>
       <CardContent>
         {empty ? (
           <EmptyState
             icon={Utensils}
-            title="Šiandien dar nieko neįrašyta"
+            title={n.kcalTarget ? `Šiandienos orientyras: ${formatNumber(n.kcalTarget)} kcal` : "Šiandien dar nieko neįrašyta"}
             body="Įrašykite, ką valgėte – čia matysite energiją, baltymus, angliavandenius, riebalus ir skaidulas."
             action={
               <Link href="/nutrition/add" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
@@ -163,6 +179,7 @@ function NutritionCard({ s, className }: { s: DashboardSummary; className?: stri
               </ul>
             </div>
             <div className="flex-1 space-y-4">
+              <LeftToTargets s={s} />
               <NutrientBar label={t("nutrients.protein")} value={n.totals.protein} target={n.proteinTarget} unit="g" color="protein" />
               <NutrientBar label={t("nutrients.carbs")} value={n.totals.carbs} unit="g" color="carbs" />
               <NutrientBar label={t("nutrients.fat")} value={n.totals.fat} unit="g" color="fat" />
@@ -291,5 +308,44 @@ function RecoveryCard({ s }: { s: DashboardSummary }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** "Iki orientyro liko: 650 kcal · 40 g baltymų" — past a target it says "pasiektas", never "over". */
+function LeftToTargets({ s }: { s: DashboardSummary }) {
+  const n = s.nutrition;
+  const parts = [
+    n.kcalTarget ? { label: "energija", text: remainingLabel(n.totals.kcal, n.kcalTarget, "kcal") } : null,
+    n.proteinTarget ? { label: "baltymai", text: remainingLabel(n.totals.protein, n.proteinTarget, "g") } : null,
+    n.fiberTarget ? { label: "skaidulos", text: remainingLabel(n.totals.fiber, n.fiberTarget, "g") } : null,
+  ].filter((x): x is { label: string; text: string } => !!x?.text);
+  if (!parts.length) return null;
+  return (
+    <div className="rounded-xl bg-muted px-3 py-2.5 text-sm">
+      <p className="mb-1 text-xs text-muted-foreground">Iki dienos orientyrų</p>
+      <ul className="tabular flex flex-wrap gap-x-4 gap-y-1">
+        {parts.map((p) => (
+          <li key={p.label}>
+            <span className="text-muted-foreground">{p.label}: </span>
+            <span className={p.text.startsWith("liko") ? "font-medium" : "font-medium text-primary"}>{p.text}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Shown until daily targets exist: the AI coach proposes them (pops up once automatically). */
+function GoalSetupCard({ isMinor }: { isMinor: boolean }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-3xl bg-primary/10 p-4 ring-1 ring-primary/30 sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">Nustatykite dienos orientyrus</p>
+        <p className="text-sm text-muted-foreground">
+          AI treneris pasiūlys {isMinor ? "baltymų, skaidulų, vandens ir žingsnių" : "kalorijų, baltymų, skaidulų, vandens ir žingsnių"} orientyrus pagal jūsų ūgį, svorį ir tikslus – tada matysite, kiek liko.
+        </p>
+      </div>
+      <TargetsButton label="Sukurti su AI treneriu" autoOpen className="shrink-0" />
+    </section>
   );
 }
