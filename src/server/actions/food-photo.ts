@@ -78,6 +78,7 @@ export async function analyzeFoodPhoto(input: { image?: unknown; hint?: unknown 
           },
         ],
         jsonSchema: FOOD_PHOTO_JSON_SCHEMA,
+        latency: "fast",
         maxTokens: 3000, // small JSON answer; a big budget only lets the model think (and hang) longer
       });
       analysis = sanitizeAnalysis(res.text);

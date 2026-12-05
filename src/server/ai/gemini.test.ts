@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@google/genai";
-import { ATTEMPT_TIMEOUT_MS, checkBlocked, runWithFallback, toAiError, toGeminiConfig, toGeminiContents } from "./gemini";
+import { ATTEMPT_TIMEOUT_MS, checkBlocked, fastOrder, runWithFallback, toAiError, toGeminiConfig, toGeminiContents } from "./gemini";
 import { aiProviderName, getAiProvider, isAiConfigured } from "./index";
 import { AiError } from "./provider";
 
@@ -20,6 +20,35 @@ describe("Gemini request mapping", () => {
     const cfg = toGeminiConfig({ system: "TAISYKLĖS", messages: [], maxTokens: 4000, jsonSchema: { type: "object" } });
     expect(cfg).toMatchObject({ systemInstruction: "TAISYKLĖS", maxOutputTokens: 8000, responseMimeType: "application/json", responseJsonSchema: { type: "object" } });
     expect(toGeminiConfig({ system: "x", messages: [] }).responseMimeType).toBeUndefined();
+  });
+});
+
+describe("fast requests", () => {
+  it("use low thinking and a smaller output budget", () => {
+    const cfg = toGeminiConfig({ system: "x", messages: [], maxTokens: 3000, latency: "fast" });
+    expect(cfg.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+    expect(cfg.maxOutputTokens).toBe(4500);
+    expect(toGeminiConfig({ system: "x", messages: [], latency: "fast" }, { thinking: false }).thinkingConfig).toBeUndefined();
+    expect(toGeminiConfig({ system: "x", messages: [] }).thinkingConfig).toBeUndefined();
+  });
+  it("try light models right after the main one", () => {
+    expect(fastOrder(["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
+      "gemini-3.7-flash",
+      "gemini-3.5-flash",
+    ]);
+  });
+  it("move on immediately when a model is overloaded (no retry wait)", async () => {
+    const calls: string[] = [];
+    const out = await runWithFallback(["a", "b"], async (m) => {
+      calls.push(m);
+      if (m === "a") throw new ApiError({ message: "busy", status: 503 });
+      return "ok";
+    }, { wait: async () => {}, noRetry: true });
+    expect(out).toBe("ok");
+    expect(calls).toEqual(["a", "b"]);
   });
 });
 

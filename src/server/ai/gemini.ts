@@ -1,5 +1,5 @@
 import "server-only";
-import { ApiError, GoogleGenAI, type Content, type GenerateContentConfig, type GenerateContentResponse } from "@google/genai";
+import { ApiError, GoogleGenAI, ThinkingLevel, type Content, type GenerateContentConfig, type GenerateContentResponse } from "@google/genai";
 import { AiError, type AiMessage, type AiProvider, type AiRequest, type AiResponse, type AiStreamHandlers } from "./provider";
 
 /** Override with GEMINI_MODEL. */
@@ -14,6 +14,15 @@ export const FALLBACK_DEADLINE_MS = 55_000;
  * the next, faster model gets the rest.
  */
 export const ATTEMPT_TIMEOUT_MS = 28_000;
+/** Per-model cap for latency: "fast" requests. */
+export const FAST_ATTEMPT_TIMEOUT_MS = 18_000;
+
+/** Fast requests try the main model, then the light models (quick, rarely overloaded), then the rest. */
+export function fastOrder(models: readonly string[]): string[] {
+  const [main, ...rest] = models;
+  const lite = rest.filter((m) => /lite/i.test(m));
+  return [...new Set([main!, ...lite, ...rest.filter((m) => !/lite/i.test(m))].filter(Boolean))];
+}
 
 /** Client-side timeout / abort (our AbortSignal fired) — not an API error. */
 export function isTimeout(error: unknown): boolean {
@@ -40,7 +49,7 @@ export function nextStep(error: unknown): "retry" | "next" | "stop" {
 export async function runWithFallback<T>(
   models: string[],
   attempt: (model: string, timeoutMs: number) => Promise<T>,
-  opts: { wait?: (ms: number) => Promise<void>; log?: (msg: string) => void; deadlineMs?: number; now?: () => number } = {},
+  opts: { wait?: (ms: number) => Promise<void>; log?: (msg: string) => void; deadlineMs?: number; now?: () => number; attemptMs?: number; noRetry?: boolean } = {},
 ): Promise<T> {
   const wait = opts.wait ?? sleep;
   const now = opts.now ?? Date.now;
@@ -54,13 +63,16 @@ export async function runWithFallback<T>(
       }
       try {
         // Leave at least 8 s so a last, fast model can still answer.
-        return await attempt(model, Math.max(8_000, Math.min(ATTEMPT_TIMEOUT_MS, stopAt - now())));
+        const started = now();
+        const out = await attempt(model, Math.max(8_000, Math.min(opts.attemptMs ?? ATTEMPT_TIMEOUT_MS, stopAt - now())));
+        opts.log?.(`[ai:gemini] ${model} ok in ${now() - started} ms`);
+        return out;
       } catch (error) {
         lastError = error;
         const step = nextStep(error);
         opts.log?.(`[ai:gemini] ${model} failed (${error instanceof ApiError ? error.status : "error"}) → ${step}`);
         if (step === "stop") throw error;
-        if (step === "next") break;
+        if (step === "next" || opts.noRetry) break;
         if (tryNo === 0) await wait(800);
       }
     }
@@ -85,18 +97,30 @@ export class GeminiProvider implements AiProvider {
   }
 
   async generate(req: AiRequest): Promise<AiResponse> {
+    const fast = req.latency === "fast";
     try {
       return await runWithFallback(
-        this.models,
+        fast ? fastOrder(this.models) : this.models,
         async (model, timeoutMs) => {
-          const res = await this.client.models.generateContent({
-            model,
-            contents: toGeminiContents(req.messages),
-            config: { ...toGeminiConfig(req), abortSignal: AbortSignal.timeout(timeoutMs) },
-          });
+          const signal = AbortSignal.timeout(timeoutMs);
+          const call = (withThinking: boolean) =>
+            this.client.models.generateContent({
+              model,
+              contents: toGeminiContents(req.messages),
+              config: { ...toGeminiConfig(req, { thinking: withThinking }), abortSignal: signal },
+            });
+          let res: GenerateContentResponse;
+          try {
+            res = await call(true);
+          } catch (e) {
+            // A model that doesn't accept the thinking setting: same model, default thinking.
+            // (Any 400 in fast mode: the setting is the only extra we send; a real bad request fails again and stops.)
+            if (fast && e instanceof ApiError && e.status === 400) res = await call(false);
+            else throw e;
+          }
           return { text: finalText(res), model: res.modelVersion ?? model };
         },
-        { log: console.warn },
+        fast ? { log: console.warn, attemptMs: FAST_ATTEMPT_TIMEOUT_MS, noRetry: true } : { log: console.warn },
       );
     } catch (error) {
       throw toAiError(error);
@@ -151,12 +175,15 @@ export function toGeminiContents(messages: AiMessage[]): Content[] {
   }));
 }
 
-export function toGeminiConfig(req: AiRequest): GenerateContentConfig {
+export function toGeminiConfig(req: AiRequest, opts: { thinking?: boolean } = {}): GenerateContentConfig {
+  const fast = req.latency === "fast" && opts.thinking !== false;
   return {
     systemInstruction: req.system,
     // Thinking models spend part of the output budget on reasoning; leave headroom for the answer.
-    maxOutputTokens: (req.maxTokens ?? 8000) + 4000,
+    maxOutputTokens: (req.maxTokens ?? 8000) + (fast ? 1500 : 4000),
     ...(req.jsonSchema ? { responseMimeType: "application/json", responseJsonSchema: req.jsonSchema } : {}),
+    // Low thinking: these answers are short JSON; long thinking is what made models time out.
+    ...(fast ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
   };
 }
 

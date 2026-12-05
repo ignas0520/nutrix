@@ -25,6 +25,11 @@ export interface AiRequest {
    * a JSON document; callers still validate it (Zod) before use.
    */
   jsonSchema?: Record<string, unknown>;
+  /**
+   * "fast": short structured tasks the user waits for (food photo, target tips):
+   * less model thinking, shorter per-model timeout, faster models sooner.
+   */
+  latency?: "fast";
 }
 
 export interface AiResponse {

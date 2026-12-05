@@ -79,6 +79,7 @@ export async function proposeDailyTargets(): Promise<{ status: "success"; data: 
       system: `${safetyRules({ isMinor: policy.group !== "adult" })}\n\n${TASK}`,
       messages: [{ role: "user", content: [{ type: "text", text: data }] }],
       jsonSchema: TIPS_SCHEMA,
+      latency: "fast",
       maxTokens: 1500,
     });
     const out = tipsOut.parse(JSON.parse(res.text));
