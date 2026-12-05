@@ -7,11 +7,13 @@ import { getProfile } from "@/server/dal/profile";
 import { getFood, searchFoods, type FoodItem } from "@/server/dal/nutrition";
 import { AI_ERROR_MESSAGES, AiError, getAiProvider, isAiConfigured, safetyRules } from "@/server/ai";
 import { agePolicy } from "@/lib/safety/age";
+import { userText } from "@/lib/checkins";
 import { toVilniusDate } from "@/lib/date";
 import { foodDisplayName } from "@/lib/food-search";
 import { isAllowedDiaryDate } from "@/lib/validation/nutrition";
 import { ensureMeal } from "@/server/dal/meals";
 import {
+  FOOD_HINT_MAX,
   FOOD_PHOTO_JSON_SCHEMA,
   FOOD_PHOTO_TASK,
   parseImageDataUrl,
@@ -37,13 +39,17 @@ export type AnalyzeResult =
   | { status: "error"; message: string };
 
 /**
- * Sends one downscaled photo to the AI and returns suggested foods + portions.
- * Nothing is saved here (the photo is never stored); the user confirms first.
+ * Sends one downscaled photo and/or the user's short description to the AI and
+ * returns suggested foods + portions. Nothing is saved here (the photo is
+ * never stored); the user confirms first. A malformed AI answer is retried once.
  */
-export async function analyzeFoodPhoto(input: { image: unknown }): Promise<AnalyzeResult> {
+export async function analyzeFoodPhoto(input: { image?: unknown; hint?: unknown }): Promise<AnalyzeResult> {
   if (!isAiConfigured()) return { status: "error", message: AI_ERROR_MESSAGES.not_configured };
-  const img = parseImageDataUrl(input?.image);
-  if (!img.ok) return { status: "error", message: img.error };
+  const hint = typeof input?.hint === "string" ? input.hint.replace(/\s+/g, " ").trim().slice(0, FOOD_HINT_MAX) : "";
+  const hasImage = input?.image !== undefined && input?.image !== null && input?.image !== "";
+  const img = hasImage ? parseImageDataUrl(input.image) : null;
+  if (img && !img.ok) return { status: "error", message: img.error };
+  if (!img && hint.length < 2) return { status: "error", message: "Pridėkite nuotrauką arba aprašykite, ką valgėte." };
 
   const { user, supabase } = await requireUser();
   const limit = await checkLimit(supabase, user.id);
@@ -53,28 +59,37 @@ export async function analyzeFoodPhoto(input: { image: unknown }): Promise<Analy
 
   const { profile } = await getProfile();
   const policy = agePolicy(profile.date_of_birth, toVilniusDate());
+  const ask = img
+    ? hint
+      ? `Atpažink maistą šioje nuotraukoje. Vartotojo aprašymas (pirmenybė kiekiams ir pavadinimams): ${userText(hint)}`
+      : "Atpažink maistą šioje nuotraukoje. Jei matosi pakuotė, perskaityk jos svorį."
+    : `Nuotraukos nėra. Įvertink maistą pagal vartotojo aprašymą: ${userText(hint)}`;
 
   let analysis;
-  try {
-    const res = await getAiProvider().generate({
-      system: `${safetyRules({ isMinor: policy.group !== "adult" })}\n\n${FOOD_PHOTO_TASK}`,
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "image", mediaType: img.mediaType, base64: img.base64 },
-            { type: "text", text: "Atpažink maistą šioje nuotraukoje." },
-          ],
-        },
-      ],
-      jsonSchema: FOOD_PHOTO_JSON_SCHEMA,
-      maxTokens: 4000,
-    });
-    analysis = sanitizeAnalysis(res.text);
-  } catch (e) {
-    if (e instanceof AiError) return { status: "error", message: AI_ERROR_MESSAGES[e.code] };
-    console.error("Food photo analysis failed", e);
-    return { status: "error", message: "Nepavyko atpažinti nuotraukos. Bandykite kitą kampą ar geresnį apšvietimą." };
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2 && !analysis; attempt++) {
+    try {
+      const res = await getAiProvider().generate({
+        system: `${safetyRules({ isMinor: policy.group !== "adult" })}\n\n${FOOD_PHOTO_TASK}`,
+        messages: [
+          {
+            role: "user",
+            content: img && img.ok ? [{ type: "image", mediaType: img.mediaType, base64: img.base64 }, { type: "text", text: ask }] : [{ type: "text", text: ask }],
+          },
+        ],
+        jsonSchema: FOOD_PHOTO_JSON_SCHEMA,
+        maxTokens: 6000,
+      });
+      analysis = sanitizeAnalysis(res.text);
+    } catch (e) {
+      lastError = e;
+      if (e instanceof AiError) break; // provider errors are already retried inside the provider
+      console.error(`[food-photo] malformed AI answer (attempt ${attempt + 1})`, e instanceof Error ? e.message : e);
+    }
+  }
+  if (!analysis) {
+    if (lastError instanceof AiError) return { status: "error", message: AI_ERROR_MESSAGES[lastError.code] };
+    return { status: "error", message: "Nepavyko atpažinti. Aprašykite trumpai, ką valgėte (pvz. „makaronai su faršu, ~300 g“), ir bandykite dar kartą." };
   }
 
   const items = await Promise.all(

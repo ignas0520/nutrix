@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Camera, ImageIcon, Loader2, RotateCcw, ScanSearch, Trash2 } from "lucide-react";
+import { ArrowLeft, Camera, ImageIcon, Loader2, PencilLine, RotateCcw, ScanSearch, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { DataBadge, EmptyState } from "@/components/common/states";
 import { cn } from "@/lib/utils";
 import { formatNumber } from "@/i18n";
 import { nutrientsForGrams, type Per100g } from "@/lib/calc/nutrition";
-import { CONFIDENCE_LABEL, CONFIDENCE_VALUE, MAX_IMAGE_BASE64_CHARS, PHOTO_MAX_EDGE_PX, type Confidence } from "@/lib/food-photo";
+import { CONFIDENCE_LABEL, CONFIDENCE_VALUE, FOOD_HINT_MAX, GRAMS_SOURCE_LABEL, MAX_IMAGE_BASE64_CHARS, PHOTO_MAX_EDGE_PX, type Confidence, type GramsSource } from "@/lib/food-photo";
 import { MEAL_LABELS, MEAL_TYPES, type MealType } from "@/lib/validation/nutrition";
 import { prepareImage } from "@/components/progress/photo-upload";
 import { analyzeFoodPhoto, saveFoodPhotoItems, type AnalyzeResult, type AnalyzedItem, type PhotoMatch } from "@/server/actions/food-photo";
@@ -28,6 +28,7 @@ interface Row {
   ai: Per100g;
   matches: PhotoMatch[];
   confidence: Confidence;
+  gramsSource: GramsSource;
   note: string;
 }
 
@@ -36,7 +37,8 @@ const toRows = (items: AnalyzedItem[]): Row[] =>
     key: `${n}-${i.name}`,
     include: true,
     name: i.name,
-    grams: String(i.grams),
+    grams: String(i.grams).replace(".", ","),
+    gramsSource: i.gramsSource,
     choice: "ai",
     ai: i.per100,
     matches: i.matches,
@@ -83,6 +85,7 @@ export function FoodPhoto({
   const galRef = useRef<HTMLInputElement>(null);
   const [meal, setMeal] = useState<MealType>(initialMeal);
   const [image, setImage] = useState<string | null>(null);
+  const [hint, setHint] = useState("");
   const [preparing, setPreparing] = useState(false);
   const [result, setResult] = useState<Extract<AnalyzeResult, { status: "success" }> | null>(preview ?? null);
   const [rows, setRows] = useState<Row[]>(() => (preview ? toRows(preview.items) : []));
@@ -109,10 +112,10 @@ export function FoodPhoto({
 
   const analyze = () =>
     startAnalyze(async () => {
-      if (!image) return;
+      if (!image && hint.trim().length < 2) return;
       let res: AnalyzeResult;
       try {
-        res = await analyzeFoodPhoto({ image });
+        res = await analyzeFoodPhoto({ image: image ?? undefined, hint: hint.trim() || undefined });
       } catch {
         toast.error("Nėra ryšio. Nuotraukų atpažinimas veikia tik prisijungus.");
         return;
@@ -127,6 +130,11 @@ export function FoodPhoto({
 
   const reset = () => {
     setImage(null);
+    setResult(null);
+    setRows([]);
+  };
+  /** Back to the input step with the same photo, to add a description and try again. */
+  const retryWithHint = () => {
     setResult(null);
     setRows([]);
   };
@@ -238,6 +246,34 @@ export function FoodPhoto({
             </div>
           )}
 
+          <label className="block space-y-1.5">
+            <span className="flex items-center gap-1.5 text-sm font-medium">
+              <PencilLine className="size-4 text-muted-foreground" aria-hidden />
+              Ką valgote? <span className="font-normal text-muted-foreground">(neprivaloma)</span>
+            </span>
+            <Input
+              value={hint}
+              onChange={(e) => setHint(e.target.value)}
+              maxLength={FOOD_HINT_MAX}
+              placeholder="pvz. makaronai su faršu ~300 g; Bounty mini 10,3 g"
+              disabled={analyzing}
+            />
+            <span className="block text-xs text-muted-foreground">Nurodytas svoris ar kiekis bus naudojamas tiksliai. Galima ir be nuotraukos.</span>
+          </label>
+
+          {!image && hint.trim().length >= 2 && !analyzing ? (
+            <Button size="lg" className="w-full" onClick={analyze}>
+              <ScanSearch />
+              Įvertinti pagal aprašymą
+            </Button>
+          ) : null}
+          {!image && analyzing ? (
+            <p role="status" className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+              Vertinama…
+            </p>
+          ) : null}
+
           {image && !analyzing ? (
             <div className="grid gap-2 sm:grid-cols-2">
               <Button size="lg" onClick={analyze}>
@@ -265,6 +301,7 @@ export function FoodPhoto({
           <ul className="space-y-1 text-xs text-muted-foreground">
             <li>• Fotografuokite iš viršaus, gerame apšvietime, kad matytųsi visa lėkštė.</li>
             <li>• Šalia esanti šakutė ar ranka padeda įvertinti porcijos dydį.</li>
+            <li>• Supakuotam produktui nufotografuokite pakuotę taip, kad matytųsi svoris (pvz. „10,3 g“).</li>
             <li>• Nuotrauka siunčiama AI tik atpažinimui ir nėra saugoma.</li>
           </ul>
         </section>
@@ -300,11 +337,11 @@ export function FoodPhoto({
             <EmptyState
               icon={ScanSearch}
               title="Maisto neatpažinta"
-              body="Pabandykite nufotografuoti iš arčiau ir šviesiau arba pridėkite maistą paieška."
+              body="Aprašykite trumpai, ką valgėte (pvz. „makaronai su faršu, ~300 g“), ir bandykite dar kartą – arba nufotografuokite iš arčiau ir šviesiau."
               action={
-                <Button variant="secondary" onClick={reset}>
-                  <RotateCcw />
-                  Kita nuotrauka
+                <Button onClick={retryWithHint}>
+                  <PencilLine />
+                  Pridėti aprašymą
                 </Button>
               }
             />
@@ -372,6 +409,9 @@ function ItemCard({ r, onChange }: { r: Row; onChange: (p: Partial<Row>) => void
               )}
             >
               {CONFIDENCE_LABEL[r.confidence]}
+            </span>
+            <span className={cn("rounded-full px-2 py-0.5", r.gramsSource === "estimate" ? "bg-warning/15 text-warning" : "bg-primary/15 text-primary")}>
+              {GRAMS_SOURCE_LABEL[r.gramsSource]}
             </span>
             {r.note ? <span className="text-muted-foreground">{r.note}</span> : null}
           </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseImageDataUrl, photoLimitCheck, sanePer100, sanitizeAnalysis, savePhotoItemsSchema, MAX_PHOTO_ITEMS } from "./food-photo";
+import { FOOD_PHOTO_TASK, roundGrams, parseImageDataUrl, photoLimitCheck, sanePer100, sanitizeAnalysis, savePhotoItemsSchema, MAX_PHOTO_ITEMS } from "./food-photo";
 
 const item = (over: Record<string, unknown> = {}) => ({
   name: "Virti ryžiai",
@@ -26,7 +26,7 @@ describe("sanitizeAnalysis", () => {
 
   it("clamps impossible portions and values", () => {
     const a = sanitizeAnalysis(json([item({ grams: -40, kcal_100g: 5000 }), item({ grams: 99999 })]));
-    expect(a.items[0]!.grams).toBe(5);
+    expect(a.items[0]!.grams).toBe(1);
     expect(a.items[0]!.per100.kcal).toBe(900);
     expect(a.items[1]!.grams).toBe(2000);
   });
@@ -89,5 +89,28 @@ describe("savePhotoItemsSchema", () => {
     expect(savePhotoItemsSchema.safeParse({ ...valid, items: [] }).success).toBe(false);
     expect(savePhotoItemsSchema.safeParse({ ...valid, items: [{ ...valid.items[0], grams: 0 }] }).success).toBe(false);
     expect(savePhotoItemsSchema.safeParse({ ...valid, items: [{ ...valid.items[0], foodId: "x" }] }).success).toBe(false);
+  });
+});
+
+describe("portion weights", () => {
+  it("keeps label and user weights exactly (to 0.1 g)", () => {
+    const a = sanitizeAnalysis(json([item({ grams: 10.3, grams_source: "label" }), item({ grams: 297, grams_source: "user" })]));
+    expect(a.items.map((i) => [i.grams, i.gramsSource])).toEqual([
+      [10.3, "label"],
+      [297, "user"],
+    ]);
+  });
+  it("rounds visual estimates only to 1 g for small portions, 5 g above 50 g", () => {
+    expect(roundGrams(12.4, "estimate")).toBe(12);
+    expect(roundGrams(182, "estimate")).toBe(180);
+    expect(roundGrams(10.34, "count")).toBe(10.3);
+  });
+  it("treats a missing or unknown weight source as an estimate", () => {
+    const a = sanitizeAnalysis(json([item({ grams: 23 }), item({ grams: 23, grams_source: "guess" })]));
+    expect(a.items.map((i) => i.gramsSource)).toEqual(["estimate", "estimate"]);
+  });
+  it("tells the model to read package weights and to treat mixed dishes as one item", () => {
+    expect(FOOD_PHOTO_TASK).toMatch(/etiketėje matosi svoris/);
+    expect(FOOD_PHOTO_TASK).toMatch(/makaronai su faršu/);
   });
 });
