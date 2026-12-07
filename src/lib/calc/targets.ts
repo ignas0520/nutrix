@@ -103,3 +103,76 @@ export function remainingLabel(value: number, target: number | null, unit: strin
   if (left > 0) return `liko ${fmt(left)}${unit ? ` ${unit}` : ""}`;
   return "orientyras pasiektas";
 }
+
+/* ───────────── today's needs ───────────── */
+
+export interface NeedRow {
+  id: "kcal" | "protein" | "fiber" | "water" | "steps";
+  label: string;
+  /** Left to the reference (0 when reached). */
+  left: number;
+  unit: string;
+  reached: boolean;
+  /** Short practical hint (or a note on how the reference was formed). */
+  hint: string;
+}
+
+export interface TodayNeeds {
+  rows: NeedRow[];
+  /** Base kcal target + today's extra activity (null without a kcal target). */
+  kcalReference: number | null;
+  /** kcal added for today's movement (conservative low end of the estimate). */
+  activityKcal: number;
+}
+
+/**
+ * What's still missing today. The kcal reference grows with today's extra
+ * movement (steps above the usual level + logged activities), using the LOW
+ * end of the estimate — framed as "the body needs more today", never as food
+ * earned by exercise, and never lowered on quiet days. No kcal for minors
+ * (the caller passes kcalTarget = null).
+ */
+export function todayNeeds(input: {
+  kcal: { eaten: number; target: number | null; activity: { low: number; high: number } | null };
+  protein: { eaten: number; target: number | null };
+  fiber: { eaten: number; target: number | null };
+  water: { ml: number; target: number | null };
+  steps: { count: number | null; target: number | null };
+}): TodayNeeds {
+  const rows: NeedRow[] = [];
+  const activityKcal = input.kcal.target && input.kcal.activity ? Math.min(1500, round(Math.max(0, input.kcal.activity.low), 50)) : 0;
+  const kcalReference = input.kcal.target ? input.kcal.target + activityKcal : null;
+  const add = (id: NeedRow["id"], label: string, have: number, target: number | null, unit: string, hint: string) => {
+    if (!target || target <= 0) return;
+    const left = Math.max(0, Math.round(target - have));
+    rows.push({ id, label, left, unit, reached: left === 0, hint });
+  };
+  if (kcalReference) {
+    add(
+      "kcal",
+      "Energija",
+      input.kcal.eaten,
+      kcalReference,
+      "kcal",
+      activityKcal > 0
+        ? `Orientyras ${fmt(kcalReference)} kcal: ${fmt(input.kcal.target!)} + ~${fmt(activityKcal)} už šiandienos judėjimą.`
+        : `Dienos orientyras ${fmt(kcalReference)} kcal.`,
+    );
+  }
+  add("protein", "Baltymai", input.protein.eaten, input.protein.target, "g", "Pvz. varškė, jogurtas, kiaušiniai, vištiena, žuvis, ankštiniai.");
+  add("fiber", "Skaidulos", input.fiber.eaten, input.fiber.target, "g", "Daržovės, vaisiai, avižos, viso grūdo duona, ankštiniai.");
+  add("water", "Vanduo", input.water.ml, input.water.target, "ml", "Stiklinė vandens prie kiekvieno valgio.");
+  if (input.steps.target) {
+    const have = input.steps.count ?? 0;
+    const left = Math.max(0, input.steps.target - have);
+    rows.push({
+      id: "steps",
+      label: "Žingsniai",
+      left,
+      unit: "",
+      reached: left === 0,
+      hint: left > 0 ? `Apie ${Math.max(5, round(left / 100, 5))} min. ėjimo.` : "Puikiai pajudėjote.",
+    });
+  }
+  return { rows, kcalReference, activityKcal };
+}

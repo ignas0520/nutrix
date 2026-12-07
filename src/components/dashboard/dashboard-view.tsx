@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Circle, Droplets, Dumbbell, Footprints, Moon, Scale, Timer, Utensils, Zap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Circle, Droplets, Dumbbell, Footprints, Leaf, Moon, Scale, Timer, Utensils, Zap } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { TargetsButton } from "./targets-dialog";
-import { remainingLabel } from "@/lib/calc/targets";
+import { remainingLabel, todayNeeds, type NeedRow } from "@/lib/calc/targets";
 import { ProgressRing } from "@/components/common/progress-ring";
 import { NutrientBar } from "@/components/common/nutrient-bar";
 import { StatCard } from "@/components/common/stat-card";
@@ -34,7 +34,7 @@ export function DashboardView({
   return (
     <div className="space-y-8">
       <CheckinStatus morningDone={s.checkins.morningDone} eveningDone={s.checkins.eveningDone} />
-      {!s.hasGoals ? <GoalSetupCard isMinor={isMinor} /> : null}
+      {!s.hasGoals ? <GoalSetupCard isMinor={isMinor} /> : <TodayNeedsCard s={s} />}
       {quickActions}
 
       <div className="grid gap-4 lg:grid-cols-5">
@@ -128,6 +128,8 @@ function CheckinStatus({ morningDone, eveningDone }: { morningDone: boolean; eve
 
 function NutritionCard({ s, className }: { s: DashboardSummary; className?: string }) {
   const n = s.nutrition;
+  // Today's reference includes extra movement (see todayNeeds); never below the base target.
+  const kcalRef = needsFor(s).kcalReference ?? n.kcalTarget;
   const empty = n.itemCount === 0;
   return (
     <Card className={className}>
@@ -157,7 +159,7 @@ function NutritionCard({ s, className }: { s: DashboardSummary; className?: stri
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
             <div className="flex flex-col items-center gap-3">
               <ProgressRing
-                value={n.kcalTarget ? n.totals.kcal / n.kcalTarget : n.totals.kcal > 0 ? 1 : 0}
+                value={kcalRef ? n.totals.kcal / kcalRef : n.totals.kcal > 0 ? 1 : 0}
                 size={136}
                 thickness={12}
                 label={`Suvartota ${formatNumber(n.totals.kcal)} kcal`}
@@ -165,7 +167,7 @@ function NutritionCard({ s, className }: { s: DashboardSummary; className?: stri
                 <div>
                   <p className="tabular text-2xl font-semibold">{formatNumber(n.totals.kcal)}</p>
                   <p className="text-xs text-muted-foreground">
-                    {n.kcalTarget ? `iš ${formatNumber(n.kcalTarget)} kcal` : "kcal"}
+                    {kcalRef ? `iš ${formatNumber(kcalRef)} kcal` : "kcal"}
                   </p>
                 </div>
               </ProgressRing>
@@ -179,7 +181,6 @@ function NutritionCard({ s, className }: { s: DashboardSummary; className?: stri
               </ul>
             </div>
             <div className="flex-1 space-y-4">
-              <LeftToTargets s={s} />
               <NutrientBar label={t("nutrients.protein")} value={n.totals.protein} target={n.proteinTarget} unit="g" color="protein" />
               <NutrientBar label={t("nutrients.carbs")} value={n.totals.carbs} unit="g" color="carbs" />
               <NutrientBar label={t("nutrients.fat")} value={n.totals.fat} unit="g" color="fat" />
@@ -311,27 +312,62 @@ function RecoveryCard({ s }: { s: DashboardSummary }) {
   );
 }
 
-/** "Iki orientyro liko: 650 kcal · 40 g baltymų" — past a target it says "pasiektas", never "over". */
-function LeftToTargets({ s }: { s: DashboardSummary }) {
-  const n = s.nutrition;
-  const parts = [
-    n.kcalTarget ? { label: "energija", text: remainingLabel(n.totals.kcal, n.kcalTarget, "kcal") } : null,
-    n.proteinTarget ? { label: "baltymai", text: remainingLabel(n.totals.protein, n.proteinTarget, "g") } : null,
-    n.fiberTarget ? { label: "skaidulos", text: remainingLabel(n.totals.fiber, n.fiberTarget, "g") } : null,
-  ].filter((x): x is { label: string; text: string } => !!x?.text);
-  if (!parts.length) return null;
+function needsFor(s: DashboardSummary) {
+  return todayNeeds({
+    kcal: { eaten: s.nutrition.totals.kcal, target: s.nutrition.kcalTarget, activity: s.activity.additionalKcal },
+    protein: { eaten: s.nutrition.totals.protein, target: s.nutrition.proteinTarget },
+    fiber: { eaten: s.nutrition.totals.fiber, target: s.nutrition.fiberTarget },
+    water: { ml: s.water.totalMl, target: s.water.targetMl },
+    steps: { count: s.steps.value, target: s.steps.target },
+  });
+}
+
+const NEED_ICON: Record<NeedRow["id"], typeof Utensils> = { kcal: Utensils, protein: Dumbbell, fiber: Leaf, water: Droplets, steps: Footprints };
+const NEED_COLOR: Record<NeedRow["id"], string> = { kcal: "text-kcal", protein: "text-protein", fiber: "text-fiber", water: "text-water", steps: "text-primary" };
+
+/** "Šiandien dar trūksta" — what's left to today's references, with a practical tip each. Reached = done, never "over". */
+function TodayNeedsCard({ s }: { s: DashboardSummary }) {
+  const { rows, activityKcal } = needsFor(s);
+  if (!rows.length) return null;
+  const open = rows.filter((r) => !r.reached);
   return (
-    <div className="rounded-xl bg-muted px-3 py-2.5 text-sm">
-      <p className="mb-1 text-xs text-muted-foreground">Iki dienos orientyrų</p>
-      <ul className="tabular flex flex-wrap gap-x-4 gap-y-1">
-        {parts.map((p) => (
-          <li key={p.label}>
-            <span className="text-muted-foreground">{p.label}: </span>
-            <span className={p.text.startsWith("liko") ? "font-medium" : "font-medium text-primary"}>{p.text}</span>
-          </li>
-        ))}
+    <section aria-labelledby="needs-title" className="space-y-3 rounded-3xl bg-card p-4 ring-1 ring-foreground/[0.06] sm:p-5">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 id="needs-title" className="font-semibold">
+          {open.length ? "Šiandien dar trūksta" : "Šiandienos orientyrai pasiekti"}
+        </h2>
+        <span className="tabular text-xs text-muted-foreground">
+          {rows.length - open.length}/{rows.length}
+        </span>
+      </div>
+      <ul className="space-y-2">
+        {rows.map((r) => {
+          const Icon = NEED_ICON[r.id];
+          return (
+            <li key={r.id} className="flex items-start gap-3 rounded-2xl bg-muted/60 p-3">
+              <span className={cn("mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-background", r.reached ? "text-primary" : NEED_COLOR[r.id])}>
+                {r.reached ? <CheckCircle2 className="size-4" aria-hidden /> : <Icon className="size-4" aria-hidden />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline justify-between gap-2 text-sm">
+                  <span className="font-medium">{r.label}</span>
+                  <span className={cn("tabular shrink-0", r.reached ? "text-primary" : "font-semibold")}>
+                    {r.reached ? "pasiekta" : `liko ${formatNumber(r.left)}${r.unit ? ` ${r.unit}` : ""}`}
+                  </span>
+                </span>
+                {!r.reached || r.id === "kcal" ? <span className="block text-xs text-muted-foreground">{r.hint}</span> : null}
+              </span>
+            </li>
+          );
+        })}
       </ul>
-    </div>
+      {activityKcal > 0 ? (
+        <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+          <DataBadge status="estimate" className="shrink-0" />
+          Judėjimo energija – apytikslis įvertis (imame mažesnę ribą). Tai ne „uždirbtas“ maistas: tiesiog aktyvią dieną kūnui reikia daugiau.
+        </p>
+      ) : null}
+    </section>
   );
 }
 
