@@ -1,7 +1,8 @@
 // Builds the shared food library migration from real sources (no invented values):
 //  - USDA FoodData Central (SR Legacy, public domain) for generic foods, raw and cooked separately;
 //  - Open Food Facts (ODbL) for Lithuanian packaged products with barcodes.
-// Usage: [USDA_API_KEY=...] node scripts/build-food-seed.mjs <out.sql> [cache_dir]
+// Usage: [USDA_API_KEY=...] [FOOD_SET=produce] node scripts/build-food-seed.mjs <out.sql> [cache_dir]
+//   FOOD_SET=produce → only the fruit & vegetable list (PRODUCE), no old-seed updates, no Open Food Facts.
 // Network: api.nal.usda.gov, search.openfoodfacts.org. Review the printed report before committing.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -40,6 +41,85 @@ const USDA = [
   ["Pienas 2 %", "na", "Milk, reduced fat, fluid, 2% milkfat, with added vitamin A and vitamin D"],
   ["Ruginė duona (bendrinė)", "na", "Bread, rye"],
 ];
+
+/** Fruits, berries and vegetables (USDA SR Legacy, exact descriptions). Lithuanian names, plural where usual. */
+const PRODUCE = [
+  // ── Vaisiai ──
+  ["Kriaušė", "raw", "Pears, raw"],
+  ["Apelsinas", "raw", "Oranges, raw, all commercial varieties"],
+  ["Mandarinas", "raw", "Tangerines, (mandarin oranges), raw"],
+  ["Greipfrutas (rausvas)", "raw", "Grapefruit, raw, pink and red, all areas"],
+  ["Citrina (be žievelės)", "raw", "Lemons, raw, without peel"],
+  ["Kivis", "raw", "Kiwifruit, green, raw"],
+  ["Vynuogės", "raw", "Grapes, red or green (European type, such as Thompson seedless), raw"],
+  ["Slyva", "raw", "Plums, raw"],
+  ["Persikas", "raw", "Peaches, yellow, raw"],
+  ["Nektarinas", "raw", "Nectarines, raw"],
+  ["Abrikosas", "raw", "Apricots, raw"],
+  ["Ananasas", "raw", "Pineapple, raw, all varieties"],
+  ["Mangas", "raw", "Mangos, raw"],
+  ["Arbūzas", "raw", "Watermelon, raw"],
+  ["Melionas (kantalupa)", "raw", "Melons, cantaloupe, raw"],
+  ["Avokadas", "raw", "Avocados, raw, all commercial varieties"],
+  ["Granatas", "raw", "Pomegranates, raw"],
+  ["Trešnės", "raw", "Cherries, sweet, raw"],
+  ["Vyšnios", "raw", "Cherries, sour, red, raw"],
+  // ── Uogos ──
+  ["Braškės", "raw", "Strawberries, raw"],
+  ["Mėlynės", "raw", "Blueberries, raw"],
+  ["Avietės", "raw", "Raspberries, raw"],
+  ["Gervuogės", "raw", "Blackberries, raw"],
+  ["Juodieji serbentai", "raw", "Currants, european black, raw"],
+  ["Raudonieji serbentai", "raw", "Currants, red and white, raw"],
+  ["Spanguolės", "raw", "Cranberries, raw"],
+  ["Agrastai", "raw", "Gooseberries, raw"],
+  // ── Džiovinti vaisiai ──
+  ["Razinos", "na", "Raisins, seedless"],
+  ["Datulės (Medjool)", "na", "Dates, medjool"],
+  ["Džiovintos slyvos", "na", "Plums, dried (prunes), uncooked"],
+  ["Džiovintos figos", "na", "Figs, dried, uncooked"],
+  ["Džiovinti abrikosai", "na", "Apricots, dried, sulfured, uncooked"],
+  // ── Daržovės ──
+  ["Morkos", "raw", "Carrots, raw"],
+  ["Morkos", "cooked", "Carrots, cooked, boiled, drained, without salt"],
+  ["Pomidorai", "raw", "Tomatoes, red, ripe, raw, year round average"],
+  ["Agurkai (su žievele)", "raw", "Cucumber, with peel, raw"],
+  ["Paprika, raudona", "raw", "Peppers, sweet, red, raw"],
+  ["Paprika, žalia", "raw", "Peppers, sweet, green, raw"],
+  ["Svogūnai", "raw", "Onions, raw"],
+  ["Česnakai", "raw", "Garlic, raw"],
+  ["Kopūstai, baltieji", "raw", "Cabbage, raw"],
+  ["Kopūstai, raudonieji", "raw", "Cabbage, red, raw"],
+  ["Rauginti kopūstai", "na", "Sauerkraut, canned, solids and liquids"],
+  ["Žiediniai kopūstai", "raw", "Cauliflower, raw"],
+  ["Brokoliai", "cooked", "Broccoli, cooked, boiled, drained, without salt"],
+  ["Briuselio kopūstai", "raw", "Brussels sprouts, raw"],
+  ["Lapiniai kopūstai (kale)", "raw", "Kale, raw"],
+  ["Špinatai", "raw", "Spinach, raw"],
+  ["Salotos, ledinės", "raw", "Lettuce, iceberg (includes crisphead types), raw"],
+  ["Salotos, romaninės", "raw", "Lettuce, cos or romaine, raw"],
+  ["Burokėliai", "raw", "Beets, raw"],
+  ["Burokėliai", "cooked", "Beets, cooked, boiled, drained"],
+  ["Cukinijos", "raw", "Squash, summer, zucchini, includes skin, raw"],
+  ["Moliūgas", "raw", "Pumpkin, raw"],
+  ["Baklažanai", "raw", "Eggplant, raw"],
+  ["Pievagrybiai (šampinjonai)", "raw", "Mushrooms, white, raw"],
+  ["Žirneliai, žali", "raw", "Peas, green, raw"],
+  ["Kukurūzai, saldieji", "raw", "Corn, sweet, yellow, raw"],
+  ["Šparaginės pupelės", "raw", "Beans, snap, green, raw"],
+  ["Salierų stiebai", "raw", "Celery, raw"],
+  ["Ridikėliai", "raw", "Radishes, raw"],
+  ["Batatai", "raw", "Sweet potato, raw, unprepared"],
+  ["Smidrai", "raw", "Asparagus, raw"],
+  ["Porai", "raw", "Leeks, (bulb and lower leaf-portion), raw"],
+  ["Petražolės", "raw", "Parsley, fresh"],
+  ["Krapai", "raw", "Dill weed, fresh"],
+  ["Marinuoti agurkai", "na", "Pickles, cucumber, dill or kosher dill"],
+];
+
+const PRODUCE_ONLY = process.env.FOOD_SET === "produce";
+/** Foods this run builds: the produce list alone, or everything. */
+const LIST = PRODUCE_ONLY ? PRODUCE : [...USDA, ...PRODUCE];
 
 /** Old shared seed rows (name, preparation) → new USDA row, or null = keep as a marked manual example. */
 const OLD_SEED = [
@@ -131,7 +211,7 @@ const findIn = (pool, description) => {
 };
 
 async function loadUsdaPool() {
-  const all = USDA.map(([, , d]) => d);
+  const all = LIST.map(([, , d]) => d);
   // Reuse every cached USDA response first (earlier runs), then fetch only what is missing.
   if (CACHE) {
     for (const f of readdirSync(CACHE).filter((x) => x.startsWith("usda_") && x.endsWith(".json"))) {
@@ -221,7 +301,7 @@ const report = { usda: [], off: [], skipped: [] };
 const usdaByKey = new Map();
 
 await loadUsdaPool();
-for (const [name, prep, desc] of USDA) {
+for (const [name, prep, desc] of LIST) {
   const f = await usdaFood(desc);
   if (f.error || !plausible(f)) {
     report.skipped.push(`USDA ${name} (${prep}): ${f.error ?? "implausible values"}`);
@@ -232,7 +312,7 @@ for (const [name, prep, desc] of USDA) {
 }
 
 const offRows = new Map();
-for (const [query, nameRe, excludeRe, max] of OFF) {
+for (const [query, nameRe, excludeRe, max] of PRODUCE_ONLY ? [] : OFF) {
   try {
     const found = await offSearch(query, nameRe, excludeRe, max, new Set(offRows.keys()));
     for (const f of found) if (!offRows.has(f.code)) offRows.set(f.code, { ...f, query });
@@ -253,8 +333,8 @@ lines.push("-- Idempotent: keyed by (source, source_ref) / barcode; re-running n
 lines.push("");
 lines.push("create unique index if not exists foods_shared_source_ref on public.foods (source, source_ref) where user_id is null and source_ref is not null and source_ref <> 'manual-example';");
 lines.push("");
-lines.push("-- 1. Old unsourced seed rows: take the USDA values (diary history keeps its own snapshot).");
-for (const [oldName, oldPrep, target] of OLD_SEED) {
+if (!PRODUCE_ONLY) lines.push("-- 1. Old unsourced seed rows: take the USDA values (diary history keeps its own snapshot).");
+for (const [oldName, oldPrep, target] of PRODUCE_ONLY ? [] : OLD_SEED) {
   if (target === null) {
     lines.push(`update public.foods set is_estimate = true, source_ref = 'manual-example', updated_at = now()`);
     lines.push(`  where user_id is null and source = 'seed' and (source_ref is null or source_ref = 'manual-example') and name = ${q(oldName)} and preparation = ${q(oldPrep)};`);
@@ -273,10 +353,10 @@ for (const [oldName, oldPrep, target] of OLD_SEED) {
   lines.push(`  where user_id is null and source = 'seed' and (source_ref is null or source_ref = 'manual-example') and name = ${q(oldName)} and preparation = ${q(oldPrep)};`);
 }
 lines.push("");
-lines.push("-- 2. Generic foods (USDA). Rows updated above already carry their source_ref, so they are skipped here.");
+lines.push(PRODUCE_ONLY ? "-- Fruits, berries and vegetables (USDA)." : "-- 2. Generic foods (USDA). Rows updated above already carry their source_ref, so they are skipped here.");
 lines.push("insert into public.foods (name, preparation, kcal_100g, protein_100g, carbs_100g, fat_100g, fiber_100g, sugar_100g, salt_100g, source, source_ref, is_estimate) values");
 const usdaValues = [];
-for (const [name, prep] of USDA) {
+for (const [name, prep] of LIST) {
   const f = usdaByKey.get(`${name}|${prep}`);
   if (!f) continue;
   usdaValues.push(

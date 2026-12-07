@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { escapeLike, foodDisplayName, foodSourceLabel, normalizeSearch, rankFoods, searchStem, searchTokens } from "./food-search";
+import { escapeLike, foodDisplayName, foodSourceLabel, normalizeSearch, rankFoods, searchStem, searchStems, searchTokens } from "./food-search";
 import { foodSchema, foodWarnings, isAllowedDiaryDate, recipeSchema, restoreItemSchema } from "./validation/nutrition";
 import { nutrientsForGrams } from "./calc/nutrition";
 import { recipeDiaryEntry, recipeNutrition } from "./calc/recipe";
@@ -121,5 +121,24 @@ describe("recipe → diary entry", () => {
 
   it("recipe schema requires ingredients", () => {
     expect(recipeSchema.safeParse({ name: "X", servings: "2", items: [] }).success).toBe(false);
+  });
+});
+
+describe("fruit and vegetable names are found by common Lithuanian forms", () => {
+  const cases: Array<[string, string]> = [
+    ["braškių", "Braškės"],
+    ["braške", "Braškės"],
+    ["morka", "Morkos"],
+    ["kriaušių", "Kriaušė"],
+    ["mėlynės", "Mėlynės"],
+    ["kopūstų", "Kopūstai, baltieji"],
+    ["agurkas", "Agurkai (su žievele)"],
+    ["svogūno", "Svogūnai"],
+    ["špinatų", "Špinatai"],
+    ["paprikos", "Paprika, raudona"],
+  ];
+  it.each(cases)("%s → %s", (query, name) => {
+    const text = normalizeSearch(name);
+    expect(searchStems(query).every((s) => text.includes(s))).toBe(true);
   });
 });
