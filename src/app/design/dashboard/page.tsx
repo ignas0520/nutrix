@@ -3,6 +3,8 @@ import { AppShell } from "@/components/layout/app-shell";
 import { PageHeader } from "@/components/common/page-header";
 import { DashboardView } from "@/components/dashboard/dashboard-view";
 import { QuickActions } from "@/components/dashboard/quick-actions";
+import { StartChecklist } from "@/components/dashboard/start-checklist";
+import { startSteps } from "@/lib/start-checklist";
 import { buildDashboardSummary, type DashboardInput } from "@/lib/dashboard";
 import { agePolicy } from "@/lib/safety/age";
 import { toVilniusDate } from "@/lib/date";
@@ -55,11 +57,13 @@ export default async function DashboardPreview({ searchParams }: PageProps<"/des
     morning: { sleepHours: 7.5, sleepQuality: 4, energy: 3, soreness: 2, painNotes: null, plannedWorkout: "Kojos" },
     goals: { kcal: 2400, proteinG: 120, fiberG: 30, waterMl: 2500, steps: 10000 },
   };
-  const summary = buildDashboardSummary(sp.state === "empty" ? base : sample);
+  const empty = sp.state === "empty";
+  const summary = buildDashboardSummary(empty ? base : sample);
   return (
     <AppShell>
       <div className="space-y-8">
         <PageHeader eyebrow="Peržiūra · pavyzdiniai duomenys" title="Laba diena, Testas" />
+        <StartChecklist steps={startSteps({ hasGoals: !empty, hasFood: !empty, hasScan: false, hasWater: !empty, hasCheckin: false, hasWorkout: false })} />
         <DashboardView summary={summary} isMinor={teen} quickActions={<QuickActions todaySteps={summary.steps.value} waterTotalMl={summary.water.totalMl} waterEntries={summary.water.entries} latestWeightKg={summary.weight.latestKg} />} />
       </div>
     </AppShell>

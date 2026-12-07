@@ -6,6 +6,9 @@ import { IosInstallHint } from "@/components/pwa/install-guide";
 import { UrlToast } from "@/components/dashboard/url-toast";
 import { getDashboard } from "@/server/dal/dashboard";
 import { getUserSettings, getXpSummary } from "@/server/dal/xp";
+import { getStartFacts } from "@/server/dal/start";
+import { startSteps } from "@/lib/start-checklist";
+import { StartChecklist } from "@/components/dashboard/start-checklist";
 import { ReminderBanner } from "@/components/dashboard/reminder-banner";
 import { XpCard } from "@/components/xp/xp-card";
 import { getWeeklyReport } from "@/server/dal/analytics";
@@ -32,7 +35,13 @@ function greeting(): string {
 export default async function DashboardPage() {
   const today = toVilniusDate();
   const lastWeek = lastCompletedWeek(today);
-  const [{ summary, displayName, isMinor }, lastReport, xp, settings] = await Promise.all([getDashboard(today), getWeeklyReport(lastWeek.start), getXpSummary(today), getUserSettings()]);
+  const [{ summary, displayName, isMinor }, lastReport, xp, settings, startFacts] = await Promise.all([
+    getDashboard(today),
+    getWeeklyReport(lastWeek.start),
+    getXpSummary(today),
+    getUserSettings(),
+    getStartFacts(),
+  ]);
   return (
     <div className="space-y-8">
       <Suspense>
@@ -64,6 +73,7 @@ export default async function DashboardPage() {
           reportDone: !!lastReport,
         }}
       />
+      <StartChecklist steps={startSteps(startFacts)} />
       <XpCard xp={xp} />
       <DashboardView
         summary={summary}

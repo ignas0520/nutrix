@@ -74,6 +74,22 @@ describe("row level security", () => {
     await expect(asUser(db, ALICE, () => db.query("update public.user_preferences set reminders = '[]' where user_id = $1", [ALICE]))).rejects.toThrow(/reminders_object/);
   });
 
+  it("feedback is write-own, read-own", async () => {
+    await asUser(db, ALICE, () =>
+      db.query("insert into public.feedback (user_id, kind, message, page) values ($1, 'bug', 'Skeneris neranda produkto', '/scanner')", [ALICE]),
+    );
+    await expect(
+      asUser(db, BOB, () => db.query("insert into public.feedback (user_id, message) values ($1, 'fake')", [ALICE])),
+    ).rejects.toThrow(/row-level security/);
+    const bobSees = await asUser(db, BOB, async () => (await db.query("select id from public.feedback")).rows);
+    expect(bobSees).toHaveLength(0);
+    const aliceSees = await asUser(db, ALICE, async () => (await db.query<{ kind: string }>("select kind from public.feedback")).rows);
+    expect(aliceSees).toEqual([{ kind: "bug" }]);
+    await expect(
+      asUser(db, ALICE, () => db.query("insert into public.feedback (user_id, message) values ($1, 'x')", [ALICE])),
+    ).rejects.toThrow(/check/);
+  });
+
   it("cannot insert rows on behalf of another user", async () => {
     await expect(
       asUser(db, BOB, () =>
